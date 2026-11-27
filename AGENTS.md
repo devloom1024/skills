@@ -1,0 +1,24 @@
+# Devloom Skills 仓库工程规则
+
+本仓库维护面向 AI 编程助手的可复用工程 Skill（`project-docs`、`code-simplification`、`code-review`、`project-workflow`）。修改任何 Skill、参考文档或配套脚本时遵循以下常驻约束。
+
+## Skill 结构与编写规范
+
+- **包结构完整**：每个 Skill 位于 `skills/<name>/`，必须包含 `SKILL.md` 与 `agents/openai.yaml`；按需设置 `references/`、`assets/`、`scripts/`。
+- **Frontmatter 规范**：`SKILL.md` 的 `name` 必须与目录名完全一致；`description` 统一使用纯英文编写，同时包含正向触发场景（`Use when ...`）与负向边界（`Do not use for ...`），避免中英混排或宿主内部调度器术语。
+- **真正的一跳渐进式披露**：`SKILL.md` 控制在 120 行以内，内联高频核心骨架，并通过条件触发索引一跳指向 `references/` 叶子文件；**禁止在 `SKILL.md` 中要求所有模式无条件全量预读全部 `references/`，避免超过 2 跳的目录套娃**。
+- **元数据同步**：修改 Skill 的职责范围或入口场景时，同次更新 `skills/<name>/agents/openai.yaml`（`display_name`、`short_description` 及引用 `$<name>` 的 `default_prompt`）与根 `README.md`。
+- **正向表达与零语料泄漏**：优先编写清晰的正向执行判据，避免堆砌单评测题特化的琐碎禁令；**严禁在公开文档或脚本中残留内部评测集代号、草稿状态免责声明或本机绝对路径**。
+
+## 配套脚本与外部依赖规范
+
+- **零依赖标准库基线**：`skills/*/scripts/` 下的所有 Python 脚本必须支持 **Python 3.10+ 纯标准库直接运行**（只读、无隐式联网）；若支持第三方库增强（如 `PyYAML`），缺失时必须平滑回退到标准库实现，不得因未建虚拟环境而直接失败。
+- **可移植与解耦**：目标项目交付脚本统一使用一致文件名（如 `scripts/check_docs.py`）；对外部第三方 Skill（如决策记录工具）采用协议适配器模式，提供项目内自包含兜底，不强绑单一外部仓库。
+
+## 修改后验证
+
+完成文档、模板、工作流或脚本修改后，在仓库根目录运行自检套件并确保退出码为 `0`：
+
+```sh
+python3 scripts/lint_skills.py
+```

@@ -1,1 +1,3 @@
+# Optional: check_workflow.py includes a built-in Python 3.10+ stdlib parser for the v1 workflow subset.
+# Install PyYAML 6 only when full YAML 1.2 scalar features (such as folded '>' blocks) are needed.
 PyYAML>=6.0,<7

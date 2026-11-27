@@ -1,50 +1,39 @@
 # 执行、证据和阶段结果
 
-与 [YAML 格式](workflow-format.md) 配合使用。Agent 维护本次会话中的执行状态，不要求实现状态数据库或在项目中落盘。每次调用 Skill 前先读取实际 SKILL.md 及其按任务所需资源，不能只凭名称或先前记忆执行。
+与 [Workflow YAML 格式契约](workflow-format.md) 配合使用。Agent 在当前任务会话内维护步骤状态，不在目标仓库生成临时状态库。每次调用具体 Skill 前，必须读取该 Skill 实际安装的 `SKILL.md` 及本次任务命中的按需参考，不凭记忆近似执行。
 
-## 起点与交接
+## 起点记录与上下文交接
 
-开始记录本次请求、授权范围、流程文件内容和顺序、项目规则，以及相关文件/版本的实际起点。已有 Git 改动、未跟踪文件、用户修改和其他进程写入均需区分；Git status 不是本轮归属证明。可对相关文件做内存或隔离快照/字节摘要，不为了保护起点 reset、stash 或切分用户提交。
-
-Git 查询采用目标环境支持的只读方式，例如 `git --no-optional-locks -c diff.autoRefreshIndex=false ...`；diff 加 `--no-ext-diff --no-textconv`，避免外部 diff 与文本转换。不要把派生缓存和测试临时产物算成业务修改。无 Git 时仍可按文件起点与实际操作核对，不要求初始化仓库。
-
-传递给下一个 Skill 的内容包括同一个任务/授权、已发生的操作、实际产物与版本、保留义务、发现及解决证据、未验证事项。无需为每次交接新建 Markdown。多个 Skill 在同一上下文中依次应用即可，不默认派生子 Agent；环境与用户明确支持委派时，仍需保护顺序、结果和共享状态。
+1. **隔离初始现场**：启动前记录用户授权范围、YAML 内容与涉及文件的初始快照/摘要（区分用户既有未提交修改、其他进程改动与本工作流各步产生的新改动），不使用 `git reset` / `stash` 改动用户工作区。本地 Git 查询统一使用只读无锁参数（`git --no-optional-locks -c diff.autoRefreshIndex=false` 及 `--no-ext-diff --no-textconv`）。
+2. **`context: shared` 与 `context: isolated` 调度**：
+   - **`shared`（默认）**：在当前主会话中依次应用各 Skill，向下一项传递统一的任务目标、授权边界、已发生的文件变更、保留义务、已发现问题与未验证范围。
+   - **`isolated`（独立子会话）**：当步骤声明 `context: isolated` 且宿主支持子 Agent 工具时，为该步启动干净的子 Agent 会话。主 Agent 仅向子 Agent 传入**客观输入包**（目标仓库路径、基准版本/本轮改动文件清单、用户授权边界与该步 `instruction`），**不灌入前序修改者的主观辩解或无关长篇参考**，从而消除“刚写完代码紧接着审自己”的确认偏误与上下文污染。子 Agent 完成后返回结构化证据与四项阶段结果，主 Agent 核对工作区状态后汇入流程账本。若当前宿主不支持子 Agent，自动回退为 `shared` 执行并在交付报告中标明 `shared (fallback)`。
 
 ## 阶段结果
 
-每个 Skill 完成后保留简短证据；step 结束后统一汇总：
+每个 step 执行完毕后，统一结算以下四项结果用于后续 `when` 判断与最终报告（此为运行时汇总结构，非 YAML 配置字段）：
 
 ```yaml
 step: simplify
+context_mode: shared
 status: completed
 changed: true
 has_findings: false
 has_unresolved: false
 ```
 
-这是运行报告示意，不是流程 YAML 中的配置字段。
-
-| 字段 | 定义与依据 |
+| 结果字段 | 取值与判定规则 |
 |---|---|
-| status | completed：本阶段任务已执行并得到结论，不表示没有问题；skipped：when 确定为假，Skill 未调用；blocked：缺条件/证据/授权或无法判断 when，不能继续；failed：实际执行失败且本阶段要求未完成 |
-| changed | 阶段结束相对阶段起点，授权范围内仍存在归属于本阶段的文件差异。包括新增/删除/修改；原有改动不算，修改后完全恢复不算净变更，但要报告操作。不能确定归属时为 null |
-| has_findings | 本阶段至少一个 Skill 发现具体需要处理的问题（缺陷、正式规范不符合或明确缺失交付条件）。纯偏好或普通简化候选不自动算问题。发现后修复仍保留 true；检查范围内未发现为 false，证据不足为 null |
-| has_unresolved | 本阶段交接时与本阶段任务及继承问题有关的待解决项。全部有解决/有依据排除证据时 false；已知剩余为 true；不能确认时 null。未验证与已证明失败区分，但必需证据缺失不能被记为全部解决 |
+| `status` | `completed`：本步要求的调查、评审或修改任务已正常走完并得出结论（允许带有评审发现）；`skipped`：`when` 判定为 `false` 未调用 Skill；`blocked`：缺少必要前置条件、授权或 `when` 求值为 `unknown`；`failed`：执行异常或核心任务未能完成 |
+| `changed` | 本步结束时相对**本步起点**，授权范围内是否存在归属本步的净文件变更（`true` / `false`，无法确认归属时为 `null`） |
+| `has_findings` | 本步至少一个 Skill 识别出需处理的实质问题（已证实缺陷、正式规范违反或明确缺失的交付要求）时为 `true`；普通风格偏好或可选简化候选不计入；检查范围内确认无问题为 `false`，证据不足为 `null` |
+| `has_unresolved` | 本步结束交接时，本步新发现或继承自前序步骤的实质问题是否仍未解决：全部已修复或有确凿排除证据时为 `false`，仍有遗留为 `true`，无法证实为 `null` |
 
-布尔字段只取 true/false/null，未知用 null。阶段完成的「检查任务」可以留下未知项；若未知意味着本阶段要求的动作本身无法完成，则 blocked。检测到问题是评审的正常结果，不应仅因存在发现就自动 failed。
+- **多 Skill 合并规则**：同一 step 内任一 Skill `failed` / `blocked` 则整步立即以该状态终止；`changed` 对比整步起点与终点；`has_findings` 任一为 `true` 即 `true`（无 `true` 但含 `null` 则 `null`）；`has_unresolved` 逐项核销，只有后序 Skill 给出真实修复或复核通过证据才能消除前序遗留问题，不能简单用最后一个 Skill 的局部结论覆盖。
+- **跳过与未到达步骤**：因 `when=false` 跳过的步骤记为 `status=skipped, changed=false, has_findings=null, has_unresolved=null`（注意：下游引用跳过步骤的条件可搭配 `{step: X, field: status, equals: completed}` 或 `{step: X, field: changed, equals: true}` 避免触发 `unknown` 阻塞）。因前序失败/阻塞而未到达的步骤仅标为“未执行”。
 
-多 Skill 汇总：status 只有全部要求已完成才 completed；前面 failed/blocked 时立即保留该状态，剩余 Skill 不调用。changed 对比整个 step 起点；has_findings 有一项确认发现即 true，否则有未知则 null，其余 false。has_unresolved 按继承与新增问题逐项核对，后项确有解决证据可消项，不能简单用最后一个 Skill 的 false 覆盖先前问题。前面非阻塞的未知应继续保留，除非后项确实补齐了证据。
+## 有界修复闭环与收尾规则
 
-条件跳过的 step：status=skipped、changed=false，两个问题字段为 null，因为该步未检查。未到达的 step 只在报告标注「未执行」，不伪造 completed 或 skipped，也不为它生成可用结果。
-
-## 条件、停止与收尾
-
-1. 先完成完整配置与 Skill 可用性检查，再执行首步；连潜在跳过分支中缺失的 Skill 也需报告，避免后半程才发现配置不可执行。无需提前加载所有 Skill 的详细参考。
-2. 到达 step 时根据已结算的前步结果判断 when，并写明条件值及证据；假时跳过并继续，未知时 blocked 停止。三值 all/any 语义见格式契约。
-3. 任一 Skill failed/blocked 时停止剩余工作，报告失败位置、已完成部分和实际残留改动。不自动回滚、补造外部证明、调用后续「收尾」或把失败改成 skipped。允许局部诊断后如实确定状态，不无限重试。
-4. 在当前授权范围内，修复/验证可作为某个明确任务的一部分。只读评审本身不授权修复；流程 instruction 不能覆盖用户只读约束。只读发现仍可 completed，changed=false，由 YAML 条件决定是否走到后续阶段。
-5. 结束报告所有已执行阶段结果、Skill 顺序、跳过及未到达、改动/命令/版本证据和未解决项。全部步骤已遍历也不等于验证无缺口；存在 has_unresolved=true/null 时明确限制，不能宣称质量全部通过。
-
-后续改动使先前评审/验证证据失效时，不能沿用旧结果证明最终产物；在当前授权内复核实际受影响部分并报告新的证据。没有条件复核时明确最终状态尚未验证，不通过隐式回边反复执行流程。恢复中断运行同样先核对外部状态，不能重放提交、发布或其他有副作用动作。
-
-质量维护通常是简化 → 评审 → 文档同步。每个专项 Skill 原有的保留能力、同快照证据、项目规范和文档约束继续生效，不为凑满流程强行删除代码、创建经验或决策。只有真实返工、漏检等事件才提炼相应经验，普通潜在风险不能改写成既有事故。
+1. **前置全量预检**：在运行第一步前完成 YAML 结构校验与全部分支的 Skill 可用性核查，避免执行过半才因缺少后续 Skill 中断。
+2. **有界“修改 → 独立评审 → 修复 → 独立复核”闭环**：只读评审本身不授予修改权限；若用户已授权实施维护，可通过显式步骤编排单轮修复闭环（见 [质量维护示例](../assets/workflows/quality-maintenance.yml)）：当 `review`（`isolated`）检出 `has_unresolved: true` 时触发 `remediate` 定向修复，随后必须经过 `recheck`（`isolated`）复核清零后才进入 `docs` 同步；若复核仍有残留问题，流程安全停在交付报告交由用户定夺，绝不隐式死循环。
+3. **诚实收尾**：最终报告须列出全部步骤的状态、上下文模式、实际命令与版本证据及任何 `has_unresolved` 残留项；即使所有步骤走完，存在未验证缺口或遗留问题时也不得宣称“全量质量通过”。

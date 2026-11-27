@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Read-only documentation checks; Python 3.10+, standard library only."""
 import argparse
 import fnmatch
@@ -9,11 +10,28 @@ import stat
 from urllib.parse import unquote
 
 
-EXCLUDED = {".git", ".cache", "node_modules", "vendor", ".venv", "venv",
-            "__pycache__", "dist", "build", "target", "coverage", ".generated"}
-# Agent Notes are owned and checked by the external Notes Skill.
-EXCLUDED_PATHS = {".agents/notes"}
+EXCLUDED = {
+    ".git", ".cache", "node_modules", "vendor", ".venv", "venv",
+    "__pycache__", "dist", "build", "target", "coverage", ".generated",
+}
+# Agent Notes and installed Skill packages have their own templates, lifecycles, and validators.
+EXCLUDED_PATHS = {
+    ".agents/notes",
+    ".agents/skills",
+    ".agent/skills",
+    ".claude/skills",
+    ".codex/skills",
+    ".cursor/skills",
+}
 DEFAULTS = {"required_files": ["AGENTS.md", "docs/AGENTS.md"], "exclude": [], "budgets": {}}
+PLACEHOLDER_RE = re.compile(
+    r"\{\{[^{}\n]+\}\}"
+    r"|待填写"
+    r"|^\s*(?:[-*+>]|\d+\.)?\s*(?:TODO|TBD)(?:\b|$)"
+    r"|\b(?:TODO|TBD)\s*[:(]"
+    r"|\[\s*(?:TODO|TBD)[^\]]*\]"
+    r"|\|\s*(?:TODO|TBD)\s*\|"
+)
 
 
 def safe_relative(value):
@@ -22,6 +40,14 @@ def safe_relative(value):
             and str(PurePosixPath(value)) == value and "\\" not in value
             and not PurePosixPath(value).is_absolute() and ".." not in PurePosixPath(value).parts
             and not re.match(r"^[A-Za-z]:", value))
+
+
+def _matches_exclude(candidate, pattern):
+    if fnmatch.fnmatchcase(candidate, pattern):
+        return True
+    if pattern.endswith("/**"):
+        return fnmatch.fnmatchcase(candidate, pattern.removesuffix("/**"))
+    return False
 
 
 def load_config(root, filename):
@@ -54,9 +80,11 @@ def load_config(root, filename):
 def ignored(relative, config):
     parts = PurePosixPath(relative).parts
     ancestors = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
-    return any(part in EXCLUDED for part in parts) or any(path in EXCLUDED_PATHS for path in ancestors) or any(
-        fnmatch.fnmatchcase(candidate, pattern) or candidate == pattern.rstrip("/**")
-        for pattern in config["exclude"] for candidate in ancestors)
+    return (
+        any(part in EXCLUDED for part in parts)
+        or any(path in EXCLUDED_PATHS for path in ancestors)
+        or any(_matches_exclude(candidate, pattern) for pattern in config["exclude"] for candidate in ancestors)
+    )
 
 
 def directory_link(path):
@@ -179,7 +207,7 @@ class Audit:
                 self.add("budget", f"{count} {budget['metric']} units exceeds {budget['max']}; relocate, condense, or justify a new ceiling", relative)
         text = prose(source)
         for number, line in enumerate(text.splitlines(), 1):
-            if re.search(r"\{\{[^{}\n]+\}\}|\b(?:TODO|TBD)\b|待填写", line):
+            if PLACEHOLDER_RE.search(line):
                 self.add("placeholder", "Resolve the draft marker or move an actual deferred task to its owner", relative, number)
         for line, target, unresolved in links(text):
             if unresolved:
@@ -203,9 +231,11 @@ class Audit:
         for relative in self.config["budgets"]:
             if not (self.root / relative).is_file():
                 self.add("budget-file", "Budgeted file is missing", relative)
+
         def walk_error(error):
             self.operational = True
             self.add("read-error", str(error))
+
         for folder, directories, files in os.walk(self.root, followlinks=False, onerror=walk_error):
             base = Path(folder)
             kept = []
@@ -231,15 +261,26 @@ class Audit:
         return self.report(), 2 if self.operational else (1 if any(f["severity"] == "error" for f in self.findings) else 0)
 
     def report(self):
-        return {"scope": {"root": str(self.root), "files_checked": self.count,
-                          "required_files": self.config["required_files"], "exclude": self.config["exclude"],
-                          "default_excluded_directories": sorted(EXCLUDED),
-                          "default_excluded_paths": sorted(EXCLUDED_PATHS),
-                          "budgeted_files": sorted(self.config["budgets"]), "notes_validation": False,
-                          "semantic_validation": False, "anchor_validation": False, "external_links": False},
-                "findings": self.findings,
-                "summary": {"errors": sum(f["severity"] == "error" for f in self.findings),
-                            "warnings": sum(f["severity"] == "warning" for f in self.findings)}}
+        return {
+            "scope": {
+                "root": str(self.root),
+                "files_checked": self.count,
+                "required_files": self.config["required_files"],
+                "exclude": self.config["exclude"],
+                "default_excluded_directories": sorted(EXCLUDED),
+                "default_excluded_paths": sorted(EXCLUDED_PATHS),
+                "budgeted_files": sorted(self.config["budgets"]),
+                "notes_validation": False,
+                "semantic_validation": False,
+                "anchor_validation": False,
+                "external_links": False,
+            },
+            "findings": self.findings,
+            "summary": {
+                "errors": sum(f["severity"] == "error" for f in self.findings),
+                "warnings": sum(f["severity"] == "warning" for f in self.findings),
+            },
+        }
 
 
 def main():

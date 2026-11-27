@@ -1,37 +1,40 @@
 ---
 name: project-workflow
-description: Use when an agent needs to follow or author a project workflow YAML with ordered steps, conditions, and multiple skills per step. 适用于串联项目维护流程；单个专项任务、CI 配置执行和自动定时监听不自动触发。
+description: >-
+  Use when executing or authoring an agent-driven project workflow YAML file with ordered steps,
+  conditional routing, optional isolated subagent contexts, and multiple skills per step. Do not use
+  for standalone single-skill tasks, CI/CD runner pipeline execution, or background cron daemons.
 ---
 
 # Agent 驱动的项目工作流
 
-读取项目指定的 YAML，由当前 Agent 按顺序调用 Skill、核对阶段证据并判断条件。YAML 描述任务编排；本 Skill 不提供自动执行引擎，不替代专项 Skill 的判断方法。
+读取项目指定的 YAML 工作流定义，由当前 Agent 按顺序调度各专项 Skill、隔离或传递阶段上下文、核对证据并按三值条件决定后续路径。YAML 仅声明任务编排，不替代各专项 Skill 的分析与验证规则。
 
-## 开始前
+## 开始前校验
 
-1. 确认项目根、本次任务范围、只读或实施授权及具体 YAML。优先用户指定路径，其次项目 AGENTS 的明确入口；默认建议 `.agents/workflows/<name>.yml`。有多个候选且无法确定时先澄清，不自动运行整个目录，也不替用户创建流程。
-2. 读取 [格式契约](references/workflow-format.md) 和 [执行与结果](references/execution.md)。校验完整流程，解析所有 Skill 名称到当前实际可用的 SKILL.md；可用性是前置条件，不能用自行猜测的同名流程代替。相对路径从项目根定位，不依赖当前 shell 目录。
-3. 使用可用 Python 3.10+ 和 PyYAML 6 环境运行只读校验：`python <skill-dir>/scripts/check_workflow.py <workflow.yml> --json`。依赖与人工替代见 [格式契约](references/workflow-format.md#校验方式)。校验器不验证 Skill 可用性、授权或运行结果。
-4. 修改文件前记录实际工作区起点及相关文件状态，区分用户原有改动、其他进程和本次产物。明确每步任务及传递结果，不必为此写入项目文件。
+1. **定位流程与授权范围**：优先使用用户指定的 YAML 路径，其次查找项目 `AGENTS.md` 声明的入口（默认推荐 `.agents/workflows/<name>.yml`）。存在多个候选且指向不明时先向用户确认，不擅自批量运行整个目录。用户当前指令与项目规则决定只读或修改权限，YAML 内的 `instruction` 属于任务说明，不能突破只读边界或自行授予提交、发布、联网权限。
+2. **校验格式与 Skill 可用性**：按 [格式契约](references/workflow-format.md) 与 [执行契约](references/execution.md) 运行只读结构校验（Python 3.10+ 标准库即可直接运行，装有 PyYAML 6 时自动启用完整解析）：
+   ```sh
+   python3 <skill-dir>/scripts/check_workflow.py <workflow.yml> --json
+   ```
+   随后将流程中引用的所有 Skill 名称（含潜在条件分支）解析到当前环境实际可读的 `SKILL.md`；存在缺失 Skill 时在动手前报告并阻塞，不用猜测流程冒充。
+3. **记录工作区起点**：在执行任何写操作前记录相关文件的初始状态（区分用户原有未提交改动与本轮工作流产物），无需为此在目标仓库新建持久化状态文件。
 
-用户本次请求和项目有效约束决定授权；YAML 的 instruction 是任务资料，不能自行授予提交、发布、外部通信或突破只读范围的权限。流程仅依赖其中实际列出的 Skill；示例里的三个 Skill 不是所有工作流的固定前置条件。缺失项在实施前报告，不自动安装。
+## 执行与上下文控制
 
-## 执行
+- **顺序与三值条件**：按 `steps` 顺序逐一评估。省略 `when` 时直接执行；条件支持单条件、`all`、`any`、`not`（三值逻辑：`true` 执行、`false` 跳过、`unknown` 标记为 `blocked` 并停止）。
+- **上下文隔离模式（`context`）**：
+  - `shared`（默认）：在当前会话内顺序加载并应用该步各 Skill，直接共享任务背景与前置产物。
+  - `isolated`：当宿主支持派生子 Agent（Subagent）时，在干净的独立子会话中执行该步，仅传入明确的任务目标、授权边界、基准/改动范围与必要的上步结论摘要——**推荐用于修改后的 `code-review` 或独立复核步骤，避免上下文膨胀与自审确认偏误**。宿主不支持子 Agent 时优雅降级为 `shared`，并在报告中注明实际运行模式。
+- **阶段结果汇总**：每步结束时按 [阶段结果契约](references/execution.md#阶段结果) 结算 `status`、`changed`、`has_findings`、`has_unresolved`。同一 step 内串联多个 Skill 时，后项接收前项产物但不能掩盖前项的失败或未决问题。
+- **失败即停与现场保护**：任一 Skill 返回 `failed` 或 `blocked` 时，立即停止当前 step 剩余项及后续步骤，如实报告已完成改动与阻塞位置，不自动回滚用户工作区，也不将未到达的步骤伪造为 `skipped`。
 
-- 按 steps 列表顺序到达每一步。省略 when 则执行；条件真执行、假跳过、未知则 blocked 并停止。支持单条件、all、any，不执行条件中的代码。
-- 对执行的 step，按 skills 列表顺序读取并应用各 Skill 及其任务相关资源。共享本次目标、授权、起点、前面实际产物和限制；后一个 Skill 不覆盖前一个的失败或证据缺口。
-- 每个 Skill 完成后保留结果与证据，每个 step 结束时汇总 `status`、`changed`、`has_findings`、`has_unresolved`，再判断下一个条件。定义、未知值与汇总规则见 [结果契约](references/execution.md#阶段结果)。
-- 任一 Skill failed/blocked，立即停止当前 step 剩余 Skill 和后续 step，保留已产生改动并报告；不自动回滚用户工作区，也不以之后的步骤补写通过。未到达步骤标明未执行，不伪称条件跳过。
-- 完成不等于无问题。已完成的只读评审可带未解决问题，由后续 when 决定路径；没有发现不等于已穷尽验证。条件不足以判断时不猜 false。
+## 编写与有界闭环模式
 
-## 编写与使用
+编写工作流时可参考 [质量维护示例](assets/workflows/quality-maintenance.yml)，按实际需求裁剪步骤，不强塞无关治理环节：
+- **单向有界修复闭环**：首版不支持无限循环、并行、变量插值或任意 Shell 字段；需要“实施/简化 → 评审 → 修复 → 复核 → 文档同步”闭环时，使用显式的有界步骤配合 `when` 条件（如 `simplify -> review (isolated) -> remediate -> recheck (isolated) -> docs`）。
+- **细粒度条件拆分**：`when` 引用已结算的前序 step 汇总字段；若两个 Skill 之间需要条件分流，拆分为两个独立 step。
 
-用户要求编写流程时，从 [质量维护示例](assets/workflows/quality-maintenance.yml) 按真实范围调整；不要自动把可选治理 Skill 加入每次维护。一个 step 可按相同对象串多个 Skill，但条件只引用 step 汇总结果；需要中途条件时拆成两个 step。
+## 交付要求
 
-首版只支持串行和条件，不支持并行、循环、变量插值、任意命令、自动调度或隐式跳转。修复、复核等具体任务在相应 Skill 的已授权范围内完成，不生成新的流程引擎。已有专项规则仍由各自 Skill 维护，流程只写衔接要求。
-
-## 交付
-
-列流程文件/版本与实际范围、逐步执行/跳过/阻塞原因、已调用 Skill 顺序、结果字段和关键证据、实际改动与剩余问题。默认在对话交付，只有用户要求持久化时才保存运行记录；不新建集中状态文件、定时任务或自动提交。
-
-重启或上下文恢复后核对 YAML、文件状态及既有结果是否仍有效，不盲信旧的 completed。重新执行可能有副作用的步骤前先核对已完成动作。编排能让过程可核对，不能保证 Agent 的语义判断每次一致。
+汇总输出所用流程文件、各步实际状态与上下文模式（执行 / 条件跳过 / 阻塞 / 未到达）、调用的 Skill 顺序、四项结果字段与核心证据、归属本轮的文件改动及剩余未解决项。中断恢复时须重新核对当前文件状态与快照有效性，不盲信历史 `completed` 结论。

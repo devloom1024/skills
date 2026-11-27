@@ -1,46 +1,46 @@
 # Workflow YAML 格式契约
 
-格式版本 1。文档只声明编排，由 Agent 执行；[执行契约](execution.md) 定义结果和控制行为，校验器不运行流程。
+格式版本 `1`。YAML 仅声明任务编排，由 Agent 按 [执行契约](execution.md) 调度执行；校验脚本只验证静态结构。
 
-## 文件与字段
+## 文件与字段定义
 
-默认建议项目内 `.agents/workflows/<name>.yml`，已有路径保留，也接受 `.yaml`。根 AGENTS 可链接具体文件并说明用途。支持 UTF-8（可含 BOM）单个 YAML 文档，使用标准映射、列表、文本、整数和 true/false；不使用锚点、别名、合并键、显式类型标签或多文档。重复键会被拒绝，避免不同解析器选择不同值。为可读性保持浅层；校验器限制文件不超过 1 MiB，条件最多 8 层。
+默认建议存放在 `.agents/workflows/<name>.yml`（同样接受 `.yaml`，已有既定目录时沿用），可在根 `AGENTS.md` 中链接说明。文件须为单个 UTF-8（允许 BOM）YAML 文档，仅使用映射、列表、字符串、整数与小写布尔字面量 `true` / `false`；**禁止锚点（`&`）、别名（`*`）、合并键（`<<`）、显式类型标签（`!`）、Tab 缩进、重复键或多文档分隔**。文件大小上限为 1 MiB，条件嵌套不超过 8 层。
 
-| 位置 | 字段 | 要求 |
+| 位置 | 字段 | 类型与约束 |
 |---|---|---|
-| 根 | version | 必须是整数 1，不是字符串或布尔值 |
-| 根 | name | 必需，`[a-z][a-z0-9_-]*` 标识 |
-| 根 | description | 可选，非空说明 |
-| 根 | steps | 必需，非空有序列表 |
-| step | id | 必需，遵守 name 的标识规则，全流程唯一 |
-| step | name | 可选，非空显示名称，可用中文 |
-| step | when | 可选，省略表示到达该步时执行 |
-| step | skills | 必需，非空有序列表 |
-| skills 项 | name | 必需，可用 Skill 的准确名称，不是文件路径；小写字母/数字/连字符，可带一个 `plugin:skill` 命名空间 |
-| skills 项 | instruction | 必需，非空本阶段任务，可用 `\|` 多行文本 |
+| 根 | `version` | 必需，整数 `1`（不接受字符串或布尔值） |
+| 根 | `name` | 必需，`[a-z][a-z0-9_-]*` 标识符 |
+| 根 | `description` | 可选，非空文本说明 |
+| 根 | `steps` | 必需，非空有序步骤列表 |
+| `step` | `id` | 必需，符合 `name` 规则且全流程唯一 |
+| `step` | `name` | 可选，非空显示名称（支持中文） |
+| `step` | `context` | 可选，枚举 `shared`（默认）或 `isolated`（优先使用独立子会话执行） |
+| `step` | `when` | 可选，省略表示到达该步时无条件执行 |
+| `step` | `skills` | 必需，非空有序 Skill 列表 |
+| `skills` 项 | `name` | 必需，环境可用 Skill 标识符（小写字母/数字/连字符，允许单层 `plugin:skill` 命名空间，禁止写文件路径） |
+| `skills` 项 | `instruction` | 必需，非空阶段任务说明（推荐多行字面量块 `\|`） |
 
-只接受上述字段；拼错、未知字段和不支持版本在修改项目之前报告。不要将 shell 命令或工具调用变成 YAML 扩展字段；instruction 可提及任务所需验证，但实际执行仍由 Skill、目标项目和本次授权决定。Skill 不被强制安装到项目内，用环境实际可用的 Skill 名称解析；名称不明确时报告，不按近似名称替换。
+只接受上表列出的字段，未知或拼写错误字段在执行前报错拦截。不在 YAML 中扩展 Shell 命令字段；具体检查命令由对应 Skill 结合目标项目配置在当前授权内决定。
 
-一个 step 的 instruction 分别属于 skills 中各项，后项接收前项产物。顺序始终以 YAML 列表为准，不能按名称重排、并行或自动补入 skill。可以多次列出同一个 Skill 完成不同的明确任务。
-
-下面是一个 step 顺序使用多个 Skill 的完整示例；本次请求仍需明确实际评审范围：
+同一 step 内顺序调用多个 Skill 的最小示例：
 
 ```yaml
 version: 1
 name: review-code-and-docs
 steps:
   - id: inspect
-    name: 代码与文档检查
+    name: 代码与文档联合检查
+    context: isolated
     skills:
       - name: code-review
-        instruction: 只读评审本次指定改动，交付发现和验证范围。
+        instruction: 只读评审本次指定改动，交付发现与验证边界。
       - name: project-docs
-        instruction: 根据改动及评审结果只读核对受影响文档，不实施修改。
+        instruction: 基于改动与评审结论只读核对受影响的文档所有者，不修改文件。
 ```
 
-## 条件
+## 条件表达式与三值逻辑
 
-单条件固定三个字段，只能引用列表中更早的 step：
+单条件固定包含 `step`、`field`、`equals` 三个字段，且 `step` 只能引用列表中排在前面的步骤：
 
 ```yaml
 when:
@@ -49,39 +49,40 @@ when:
   equals: true
 ```
 
-`field` 仅支持 status、changed、has_findings、has_unresolved。status 的 equals 为 completed/skipped/blocked/failed 之一；其他字段只接受字面量 true 或 false，不接受 `"true"`、yes、no、0、1 或 null。结果未知用 null 表示，但不能通过 equals:null 把未知当成可执行分支。
+- `field` 支持：`status`、`changed`、`has_findings`、`has_unresolved`。
+- `status` 的 `equals` 取值：`completed`、`skipped`、`blocked`、`failed`。
+- 其余三个布尔字段的 `equals` 仅接受字面量 `true` 或 `false`（不接受 `"true"`、`yes`、`no`、`0`、`1` 或 `null`；运行时未知状态以 `null` 记录，但禁止用 `equals: null` 把未知证据当成正常分支放行）。
 
-复合条件使用非空列表，可以嵌套：
+复合条件支持 `{all: [...]}`、`{any: [...]}` 与 `{not: <condition>}` 嵌套组合：
 
 ```yaml
 when:
   all:
     - {step: simplify, field: changed, equals: true}
-    - any:
-        - {step: review, field: has_unresolved, equals: false}
-        - {step: review, field: status, equals: skipped}
+    - not:
+        step: review
+        field: has_unresolved
+        equals: true
 ```
 
-一个节点只能是单条件、`{all: [...]}` 或 `{any: [...]}`，不混用。单条件的未知值比较结果仍为未知，不把 null 当作 false。
+当被引用字段值为 `null`（未知）时，单条件求值为 `unknown`，按以下 Kleene 三值真值表传播：
 
-| 运算 | 真 | 假 | 未知 |
+| 运算符 | 求值为 `true` | 求值为 `false` | 求值为 `unknown` |
 |---|---|---|---|
-| all | 全部真 | 任一假 | 没有假且至少一个未知 |
-| any | 任一真 | 全部假 | 没有真且至少一个未知 |
+| `all` | 所有子项均为 `true` | 任一子项为 `false` | 无 `false` 且至少一项为 `unknown` |
+| `any` | 任一子项为 `true` | 所有子项均为 `false` | 无 `true` 且至少一项为 `unknown` |
+| `not` | 子项为 `false` | 子项为 `true` | 子项为 `unknown` |
 
-例如 all(false, unknown) 为 false，any(true, unknown) 为 true；其余不确定情况不能继续猜测。未检查的节点不自动产生确定值。条件是假时仅跳过当前 step，仍按列表继续；未知则当前 step blocked 并停止流程。failed/blocked 已停止流程，所以即便能写 status=failed 条件，也不会执行后续失败处理分支；首版没有失败恢复路由。
-
-条件只在 step 开始时判断，后续步骤不能悄悄改写之前结果使其重跑。若需要针对新的产物再次评审，用后续明确 step；不支持循环或 goto。
+例如 `all(false, unknown) -> false`，`any(true, unknown) -> true`。条件在到达该 step 时一次性求值：`true` 执行、`false` 跳过并继续评估后续步骤、`unknown` 则将该步记为 `blocked` 并终止流程。
 
 ## 校验方式
 
-校验器要求 Python 3.10+ 和 PyYAML 6，依赖见 [requirements.txt](../requirements.txt)。使用已有兼容环境，或在用户选择的隔离环境安装 `python -m pip install -r <skill-dir>/requirements.txt`；不要默认向目标项目、全局环境或 CI 添加依赖。
+校验脚本支持 **Python 3.10+ 纯标准库直接运行**（内置严格子集解析器，完整覆盖上述 v1 语法及 JSON 兼容写法）；若当前 Python 环境已安装 `PyYAML 6`（见可选的 [requirements.txt](../requirements.txt)）或通过 `uv run` 调用（脚本已声明 PEP 723 元数据），会自动使用 `PyYAML` 执行校验：
 
-```text
-python <skill-dir>/scripts/check_workflow.py <workflow.yml>
-python <skill-dir>/scripts/check_workflow.py <workflow.yml> --json
+```sh
+python3 <skill-dir>/scripts/check_workflow.py <workflow.yml>
+python3 <skill-dir>/scripts/check_workflow.py <workflow.yml> --json
 ```
 
-退出码：0 表示结构有效，1 表示 YAML/字段/引用无效，2 表示文件读取或依赖环境不可用。JSON 包含 valid、steps、skills、errors；只返回首个错误，修复配置后重新检查。校验不写入文件、不导入项目 Skill、不运行 instruction、不检查 Skill 是否存在、不评估运行时条件。
-
-缺少可用 Python/PyYAML 时，可以人工按同一完整契约核对并报告「未运行自动校验」，不声称脚本通过；无法确认结构或 Skill 可用性时在实施前阻塞。自动或人工校验均不授予任何修改、网络或外部动作权限。
+- **退出码**：`0` 表示结构合法；`1` 表示 YAML 语法、字段或前向引用非法；`2` 表示文件不存在或读取失败。
+- **只读保证**：校验器不修改任何文件、不加载目标 Skill、不执行 `instruction`，也不检查运行时环境授权。

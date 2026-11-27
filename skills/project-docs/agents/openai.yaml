@@ -1,4 +1,4 @@
 interface:
   display_name: "项目工程上下文"
-  short_description: "通过 AGENTS、当前参考与 Agent Notes 建立工程上下文，覆盖初始化、旧项目迁移和开发后维护"
-  default_prompt: "使用 $project-docs，根据项目实际状态选择初始化、迁移或维护流程，按统一标准处理 AGENTS、docs 与模块参考，并接入外部 Notes Skill。"
+  short_description: "管理 AGENTS 规则、前置设计文档、正式契约、当前参考与决策记录，覆盖初始化、设计、迁移与维护"
+  default_prompt: "使用 $project-docs，根据项目当前状态与任务选择初始化、前置设计、迁移或维护流程，按唯一所有者原则同步 AGENTS、设计文档、正式契约、docs 参考与决策记录。"
