@@ -14,7 +14,7 @@ EXCLUDED = {
     ".git", ".cache", "node_modules", "vendor", ".venv", "venv",
     "__pycache__", "dist", "build", "target", "coverage", ".generated",
 }
-# Agent Notes and installed Skill packages have their own templates, lifecycles, and validators.
+# Agent Notes and installed Skill packages (.<host>/skills) have their own templates, lifecycles, and validators.
 EXCLUDED_PATHS = {
     ".agents/notes",
     ".agents/skills",
@@ -22,7 +22,12 @@ EXCLUDED_PATHS = {
     ".claude/skills",
     ".codex/skills",
     ".cursor/skills",
+    ".gemini/skills",
+    ".github/skills",
+    ".opencode/skills",
+    ".windsurf/skills",
 }
+SKILL_INSTALL_DIR_RE = re.compile(r"\.[A-Za-z0-9_-]+/skills\Z")
 DEFAULTS = {"required_files": ["AGENTS.md", "docs/AGENTS.md"], "exclude": [], "budgets": {}}
 PLACEHOLDER_RE = re.compile(
     r"\{\{[^{}\n]+\}\}"
@@ -82,7 +87,7 @@ def ignored(relative, config):
     ancestors = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
     return (
         any(part in EXCLUDED for part in parts)
-        or any(path in EXCLUDED_PATHS for path in ancestors)
+        or any(path in EXCLUDED_PATHS or SKILL_INSTALL_DIR_RE.fullmatch(path) for path in ancestors)
         or any(_matches_exclude(candidate, pattern) for pattern in config["exclude"] for candidate in ancestors)
     )
 
@@ -94,23 +99,117 @@ def directory_link(path):
                                             & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
+def _leading_columns(line):
+    col, idx = 0, 0
+    while idx < len(line):
+        if line[idx] == " ":
+            col += 1
+        elif line[idx] == "\t":
+            col += 4 - (col % 4)
+        else:
+            break
+        idx += 1
+    return col, line[idx:]
+
+
+def _mask_inline_and_comments(line, in_comment):
+    out, idx, length = [], 0, len(line)
+    while idx < length:
+        if in_comment:
+            end = line.find("-->", idx)
+            if end < 0:
+                break
+            idx = end + 3
+            in_comment = False
+            continue
+        next_comment = line.find("<!--", idx)
+        next_tick = line.find("`", idx)
+        if next_comment < 0 and next_tick < 0:
+            out.append(line[idx:])
+            break
+        if next_comment >= 0 and (next_tick < 0 or next_comment < next_tick):
+            out.append(line[idx:next_comment])
+            in_comment = True
+            idx = next_comment + 4
+            continue
+        out.append(line[idx:next_tick])
+        tick_end = next_tick
+        while tick_end < length and line[tick_end] == "`":
+            tick_end += 1
+        tick_len = tick_end - next_tick
+        close = re.search(rf"(?<!`)`{{{tick_len}}}(?!`)", line[tick_end:])
+        if close:
+            idx = tick_end + close.end()
+        else:
+            out.append(line[next_tick:tick_end])
+            idx = tick_end
+    return "".join(out), in_comment
+
+
 def prose(source):
-    """Mask code and HTML comments while preserving source line numbers."""
-    source = re.sub(r"<!--[\s\S]*?-->", lambda m: "\n" * m.group().count("\n"), source)
+    """Mask code blocks, inline code, and HTML comments while preserving source line numbers."""
     result, fence = [], None
+    in_comment = False
+    in_indented_code, code_base_indent = False, 0
+    prev_blank = True
+    list_stack = []
     for line in source.splitlines():
-        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        col, rest = _leading_columns(line)
+        base_indent = list_stack[-1][1] if list_stack else 0
         if fence:
-            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+            fence_char, fence_len = fence
+            if col <= base_indent + 3 and re.match(rf"^{fence_char}{{{fence_len},}}[ \t]*$", rest):
                 fence = None
             result.append("")
-        elif marker:
-            fence = marker[1]
+            continue
+        if in_comment:
+            masked, in_comment = _mask_inline_and_comments(line, True)
+            result.append(masked)
+            if masked.strip():
+                prev_blank = False
+            continue
+        if not rest:
+            prev_blank = True
             result.append("")
-        elif line.startswith("    ") or line.startswith("\t"):
-            result.append("")
+            continue
+        if in_indented_code:
+            if col >= code_base_indent + 4:
+                result.append("")
+                continue
+            in_indented_code = False
+
+        is_thematic_break = bool(re.match(r"^([-*_])(?:[ \t]*\1){2,}[ \t]*$", rest))
+        list_match = None if is_thematic_break else re.match(r"^([-*+]|\d{1,9}[.)])([ \t]+|$)", rest)
+        max_marker_indent = (list_stack[-1][1] + 3) if list_stack else 3
+        if list_match and col <= max_marker_indent:
+            while list_stack and col < list_stack[-1][0]:
+                list_stack.pop()
+            if list_stack and col == list_stack[-1][0]:
+                list_stack.pop()
+            marker_text, sep_spaces = list_match[1], list_match[2]
+            space_cols = 1 if not sep_spaces else sum(4 if c == "\t" else 1 for c in sep_spaces)
+            list_stack.append((col, col + len(marker_text) + min(space_cols, 4)))
+            base_indent = list_stack[-1][1]
         else:
-            result.append(re.sub(r"(`+).*?\1", "", line))
+            while list_stack and col < list_stack[-1][1]:
+                list_stack.pop()
+            base_indent = list_stack[-1][1] if list_stack else 0
+            if prev_blank and col >= base_indent + 4:
+                in_indented_code = True
+                code_base_indent = base_indent
+                result.append("")
+                continue
+
+        fence_match = re.match(r"^(`{3,}|~{3,})(.*)$", rest) if col <= base_indent + 3 else None
+        if fence_match and not (fence_match[1][0] == "`" and "`" in fence_match[2]):
+            fence = (fence_match[1][0], len(fence_match[1]))
+            prev_blank = False
+            result.append("")
+            continue
+
+        prev_blank = False
+        masked, in_comment = _mask_inline_and_comments(line, False)
+        result.append(masked)
     return "\n".join(result)
 
 

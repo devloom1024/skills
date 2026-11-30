@@ -35,7 +35,7 @@ steps:
     skills:
       - name: code-simplification
         instruction: |
-          针对 review 阶段指出的未解决缺陷或规范违反，在当前已获授权的修改范围内完成最小修复或回退有损简化，并补充验证。
+          针对 review 阶段指出的未解决缺陷或规范违反，在当前已获授权的修改范围内完成最小修复或回退有损简化，并补充验证；若经同快照证据核实原改动已满足契约无需再改文件，给出确凿排除依据。
           若当前任务无相应修改授权或问题需要用户做行为取舍，保持现状不越权修改并说明原因。
 
   - id: recheck
@@ -63,6 +63,11 @@ steps:
             - {step: remediate, field: changed, equals: true}
             - {step: recheck, field: status, equals: completed}
             - {step: recheck, field: has_unresolved, equals: false}
+        - all:
+            - {step: simplify, field: changed, equals: true}
+            - {step: remediate, field: status, equals: completed}
+            - {step: remediate, field: changed, equals: false}
+            - {step: remediate, field: has_unresolved, equals: false}
     skills:
       - name: project-docs
         instruction: |

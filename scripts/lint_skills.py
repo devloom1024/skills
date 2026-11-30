@@ -9,11 +9,13 @@ import re
 import subprocess
 import sys
 import tempfile
+from urllib.parse import unquote
 
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "skills"
 CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+ALLOWED_FRONTMATTER_KEYS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 
 # Construct forbidden patterns dynamically so this file itself contains no literal leak tokens.
 FORBIDDEN_PATTERNS = [
@@ -68,8 +70,12 @@ def parse_frontmatter(text: str, path: Path) -> tuple[dict[str, str], str]:
         if not sep:
             raise AssertionError(f"{path}: invalid frontmatter line: {line!r}")
         key = key.strip()
+        if key in result:
+            raise AssertionError(f"{path}: duplicate frontmatter key: {key!r}")
+        if key not in ALLOWED_FRONTMATTER_KEYS:
+            raise AssertionError(f"{path}: unsupported frontmatter key: {key!r}")
         rest = rest.strip()
-        if rest in (">-", ">", "|", "|-"):
+        if rest in (">-", ">", ">+", "|", "|-", "|+"):
             folded = []
             idx += 1
             while idx < len(fm_lines) and (fm_lines[idx].startswith("  ") or not fm_lines[idx].strip()):
@@ -78,7 +84,13 @@ def parse_frontmatter(text: str, path: Path) -> tuple[dict[str, str], str]:
             joiner = " " if rest.startswith(">") else "\n"
             result[key] = joiner.join(part for part in folded if part).strip()
         else:
-            result[key] = rest
+            if (rest.startswith('"') and rest.endswith('"')) or (rest.startswith("'") and rest.endswith("'")):
+                parsed = check_workflow._parse_scalar(rest, idx + 2)
+                if not isinstance(parsed, str):
+                    raise AssertionError(f"{path}: frontmatter {key!r} must be a string")
+                result[key] = parsed
+            else:
+                result[key] = rest
             idx += 1
     return result, body
 
@@ -136,6 +148,33 @@ def lint_skill_packages(errors: list[str]) -> None:
         if f"${name}" not in prompt:
             errors.append(f"{openai_yaml.relative_to(ROOT)}: default_prompt must reference ${name}")
 
+        # Verify 1-hop progressive disclosure and <=2-level reference directory depth.
+        skill_prose = check_docs.prose(raw)
+        direct_targets: set[Path] = set()
+        for _, target, unresolved in check_docs.links(skill_prose):
+            if unresolved or not target or target.startswith(("#", "//")) or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
+                continue
+            local_part = unquote(target.partition("#")[0])
+            if local_part:
+                direct_targets.add((skill_md.parent / local_part).resolve())
+
+        refs_dir = skill_dir / "references"
+        if refs_dir.is_dir():
+            for ref_file in sorted(refs_dir.rglob("*")):
+                if not ref_file.is_file():
+                    continue
+                rel_ref = ref_file.relative_to(refs_dir)
+                if len(rel_ref.parts) > 2:
+                    errors.append(f"{ref_file.relative_to(ROOT)}: reference path depth {len(rel_ref.parts)} exceeds 2-level limit")
+                if ref_file.suffix.lower() == ".md" and ref_file.resolve() not in direct_targets:
+                    errors.append(f"{ref_file.relative_to(ROOT)}: not reachable in 1 hop from {skill_md.relative_to(ROOT)}")
+
+        tpl_dir = skill_dir / "assets/templates"
+        if tpl_dir.is_dir():
+            for tpl_file in sorted(tpl_dir.rglob("*.md")):
+                if tpl_file.resolve() not in direct_targets:
+                    errors.append(f"{tpl_file.relative_to(ROOT)}: template not linked in 1 hop from {skill_md.relative_to(ROOT)}")
+
 
 def lint_forbidden_tokens_and_links(errors: list[str]) -> None:
     excluded_parts = {".git", ".cache", "__pycache__", ".venv"}
@@ -181,7 +220,9 @@ def lint_forbidden_tokens_and_links(errors: list[str]) -> None:
             if not target or target.startswith(("//",)) or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
                 continue
             path_part, _, frag = target.partition("#")
-            resolved = md.resolve() if not path_part else (md.parent / path_part).resolve()
+            local_part = unquote(path_part)
+            frag = unquote(frag)
+            resolved = md.resolve() if not local_part else (md.parent / local_part).resolve()
             if not resolved.is_relative_to(ROOT):
                 errors.append(f"{rel}:{lineno}: link escapes repository root: {target}")
             elif not resolved.exists():
@@ -220,10 +261,16 @@ def test_check_docs(errors: list[str]) -> None:
         (repo / "docs/AGENTS.md").write_text("# Docs Rules\n\n不写设计记录、TODO 或远端评论。\n", encoding="utf-8")
         (repo / "docs/keep.md").write_text("# Keep\n\nValid prose.\n", encoding="utf-8")
         (repo / "docs/skip.draft.md").write_text("# Draft\n\n{{unfilled}}\n", encoding="utf-8")
-        # Installed skill templates inside .agents/skills must be excluded by default!
-        tpl = repo / ".agents/skills/project-docs/assets/templates"
-        tpl.mkdir(parents=True)
-        (tpl / "root-agents.md").write_text("# {{项目名}}\n\n待填写\n", encoding="utf-8")
+        # Installed skill templates inside .<host>/skills must be excluded by default across hosts!
+        for host_skill_dir in (
+            ".agents/skills/project-docs/assets/templates",
+            ".gemini/skills/project-docs/assets/templates",
+            ".github/skills/project-docs/assets/templates",
+            ".cline/skills/project-docs/assets/templates",
+        ):
+            tpl = repo / host_skill_dir
+            tpl.mkdir(parents=True)
+            (tpl / "root-agents.md").write_text("# {{项目名}}\n\n待填写\n", encoding="utf-8")
         (repo / "docs/doc-rules.json").write_text(
             json.dumps({
                 "required_files": ["AGENTS.md", "docs/AGENTS.md"],
@@ -239,15 +286,32 @@ def test_check_docs(errors: list[str]) -> None:
         if report["scope"]["files_checked"] != 3:
             errors.append(f"check_docs wildcard file exclude pruned directory! Expected 3 files checked, got {report['scope']['files_checked']}")
 
-        # Verify actual draft markers ARE caught.
+        # Verify actual draft markers, nested-list links/placeholders, and inline `<!--` edge cases.
         (repo / "docs/bad.md").write_text(
-            "# Bad\n\n- TODO fix auth\nTODO: fill details\n| Col | TBD |\n[TBD]\n{{name}}\n",
+            "# Bad\n\n"
+            "- TODO fix auth\n"
+            "TODO: fill details\n"
+            "| Col | TBD |\n"
+            "[TBD]\n"
+            "{{name}}\n"
+            "1. Step one:\n"
+            "    - Nested item with [missing](nope.md) and {{nested_tpl}}\n"
+            "Inline `<!--` token.\n"
+            "Between inline tokens [missing2](nope2.md) and待填写.\n"
+            "Inline `-->` token.\n\n"
+            "    // Genuine indented code block\n"
+            "    const ignored = \"{{in_code}}\";\n"
+            "    // [ignored](nope3.md)\n",
             encoding="utf-8",
         )
         report2, code2 = check_docs.Audit(repo, cfg).run()
         placeholder_lines = [f["line"] for f in report2["findings"] if f["code"] == "placeholder" and f["path"] == "docs/bad.md"]
-        if code2 != 1 or placeholder_lines != [3, 4, 5, 6, 7]:
-            errors.append(f"check_docs placeholder detection mismatch: code={code2}, lines={placeholder_lines}")
+        broken_link_lines = [f["line"] for f in report2["findings"] if f["code"] == "local-link" and f["path"] == "docs/bad.md"]
+        if code2 != 1 or placeholder_lines != [3, 4, 5, 6, 7, 9, 11] or broken_link_lines != [9, 11]:
+            errors.append(
+                f"check_docs nested-list/comment-order mismatch: code={code2}, "
+                f"placeholders={placeholder_lines}, links={broken_link_lines}"
+            )
 
 
 def test_check_workflow(errors: list[str]) -> None:
@@ -279,8 +343,10 @@ def test_check_workflow(errors: list[str]) -> None:
         if not payload.get("valid"):
             errors.append(f"check_workflow CLI reported invalid: {payload}")
 
-    # 3. Positive test for `not` operator & `context: isolated`, plus negative rejection cases.
-    valid_not_yaml = """
+    # 3. Positive tests: `not`, `context: isolated`, apostrophes, indentless sequences,
+    #    multi-line JSON/flow, and literal block `---` / `...` / `\t`.
+    valid_cases = {
+        "not_and_isolated": """
 version: 1
 name: check-not
 steps:
@@ -298,11 +364,55 @@ steps:
     skills:
       - name: project-docs
         instruction: Check docs.
-"""
-    try:
-        check_workflow.validate(check_workflow.load_yaml(valid_not_yaml, force_stdlib=True))
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"check_workflow rejected valid 'not' + 'context: isolated' workflow: {exc}")
+""",
+        "indentless_and_apostrophes": """---
+version: 1 # \tcomment
+name: demo
+description: Review user's uncommitted changes
+steps:
+- id: first
+  skills:
+  - name: code-review
+    instruction: |
+      Don't modify user's git index.
+      ---
+      ...
+      col1\tcol2
+...
+""",
+        "pretty_json": json.dumps(
+            {
+                "version": 1,
+                "name": "json-demo",
+                "steps": [
+                    {
+                        "id": "s1",
+                        "skills": [{"name": "code-review", "instruction": "Review user's diff."}],
+                    },
+                    {
+                        "id": "s2",
+                        "when": {"step": "s1", "field": "changed", "equals": False},
+                        "skills": [{"name": "project-docs", "instruction": "Sync docs."}],
+                    },
+                ],
+            },
+            indent=2,
+        ),
+    }
+    for label, valid_src in valid_cases.items():
+        try:
+            parsed = check_workflow.load_yaml(valid_src, force_stdlib=True)
+            check_workflow.validate(parsed)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"check_workflow rejected valid {label}: {exc}")
+
+    # Also verify quoted frontmatter unwrapping in parse_frontmatter.
+    fm, _ = parse_frontmatter(
+        '---\nname: "demo-skill"\ndescription: "Use when testing. Do not use otherwise."\n---\n# Title\n',
+        Path("SKILL.md"),
+    )
+    if fm.get("name") != "demo-skill":
+        errors.append(f"parse_frontmatter failed to unwrap quotes: {fm}")
 
     invalid_cases = [
         ("duplicate key", "version: 1\nversion: 1\nname: a\nsteps:\n  - id: s\n    skills:\n      - name: x\n        instruction: y\n"),
@@ -310,6 +420,10 @@ steps:
         ("invalid context", "version: 1\nname: a\nsteps:\n  - id: s1\n    context: parallel\n    skills:\n      - name: x\n        instruction: y\n"),
         ("anchor alias", "version: 1\nname: a\nsteps:\n  - id: &ref s1\n    skills:\n      - name: x\n        instruction: y\n"),
         ("forward step ref", "version: 1\nname: a\nsteps:\n  - id: s1\n    when: {step: s2, field: changed, equals: true}\n    skills:\n      - name: x\n        instruction: y\n  - id: s2\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("tab indentation", "version: 1\nname: a\nsteps:\n\t- id: s1\n\t  skills:\n\t    - name: x\n\t      instruction: y\n"),
+        ("multi doc after block", "version: 1\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: |\n          ok\n---\nversion: 1\n"),
+        ("trailing after quote", "version: 1\nname: \"a\" trailing\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("two flows on one line", "{version: 1} {name: a}\n"),
     ]
     for label, bad_yaml in invalid_cases:
         try:
