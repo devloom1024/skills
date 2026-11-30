@@ -31,6 +31,7 @@ description: >-
 根据本次实际触及的信息类型直接读取对应规范，避免逐层通读无关文件：
 
 - **常驻规则与模板**：[AGENTS 规范](references/standards/agents.md) · [根指令模板](assets/templates/root-agents.md) · [文档规则模板](assets/templates/docs-agents.md)
+- **写作风格与表达**：[写作风格与表达规范](references/standards/writing-style.md)（撰写或评审文档与开发规范时必读：力度用词、文体矩阵与反套话准则）
 - **前置设计与正式契约**：[设计文档规范](references/standards/design.md) · [HTTP OpenAPI 契约](references/standards/api.md)（仅在项目包含 HTTP OpenAPI 时读取）
 - **决策记录（Notes / ADR）**：[决策记录与外部 Notes 接入](references/standards/notes.md)
 - **当前系统文档**：先读 [docs 总则](references/standards/docs/README.md)，再只读本次涉及的叶子规范：

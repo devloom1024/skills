@@ -17,6 +17,21 @@
 
 文件名使用动作与对象，如 `add-provider.md`。默认平铺；多个任务用 README 按目标和前提导航，独立任务群再分组。已有同义教程时更新原文，不新建竞争版本。
 
+### 步骤写法示意
+
+采用操作教程文体，使用祈使句并为关键步骤配验证结果与恢复说明（见 [写作风格规范](../writing-style.md#4-四类文体风格矩阵)）：
+
+```markdown
+## 前提
+已完成本地依赖安装（见 `docs/development.md`），并具备测试数据库写权限。
+
+## 步骤
+1. 在 `src/providers/` 新建 `<name>.ts` 并导出 `Provider` 实例，在 `src/providers/registry.ts` 注册唯一标识。
+2. 运行注册校验：`npm test -- src/providers/registry.test.ts`
+   - **预期结果**：输出包含 `registered provider: <name>` 且全部断言通过。
+   - **常见失败**：报 `duplicate provider id` 时检查 `registry.ts` 是否与既有标识冲突。
+```
+
 ## 同步
 
 操作入口、配置、步骤、输出或恢复方式变化时同步正文、样例与资源；实际执行记录不进入长期教程。
