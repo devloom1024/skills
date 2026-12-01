@@ -35,5 +35,5 @@ has_unresolved: false
 ## 有界修复闭环与收尾规则
 
 1. **前置全量预检**：在运行第一步前完成 YAML 结构校验与全部分支的 Skill 可用性核查，避免执行过半才因缺少后续 Skill 中断。
-2. **有界“修改 → 独立评审 → 修复 → 独立复核”闭环**：只读评审本身不授予修改权限；若用户已授权实施维护，可通过显式步骤编排单轮修复闭环（见 [质量维护示例](../assets/workflows/quality-maintenance.yml)）：当 `review`（`isolated`）检出 `has_unresolved: true` 时触发 `remediate` 定向处置——产生修复改动时须经 `recheck`（`isolated`）复核清零，未产生新改动但凭确凿证据清零疑似问题时亦可按条件进入 `docs` 同步；若仍有残留问题，流程安全停在交付报告交由用户定夺，绝不隐式死循环。
+2. **有界“修改 → 独立评审 → 修复 → 独立复核”闭环**：只读评审本身不授予修改权限；若用户已授权实施维护，可通过显式步骤编排单轮修复闭环（见 [代码简化闭环](../assets/workflows/code-cleanup.yml) 与 [Bug 排查与修复](../assets/workflows/bug-fix-pstack.yml)）：当 `review`（`isolated`）检出 `has_unresolved: true` 时触发 `remediate` 定向处置——产生修复改动时须经 `recheck`（`isolated`）复核清零；若无改动或仍有残留问题，流程安全停在交付报告交由用户定夺，绝不隐式死循环或由 `shared` 视角单方面绕过独立复核。
 3. **诚实收尾**：最终报告须列出全部步骤的状态、上下文模式、实际命令与版本证据及任何 `has_unresolved` 残留项；即使所有步骤走完，存在未验证缺口或遗留问题时也不得宣称“全量质量通过”。

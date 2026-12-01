@@ -1,0 +1,4 @@
+interface:
+  display_name: "系统与方案设计"
+  short_description: "撰写与评审实现前目标设计文档、正式契约草案及备选方案取舍，并规范实现后归档交接"
+  default_prompt: "使用 $system-design，在实现前梳理目标边界、数据所有权、备选方案取舍与正式契约草案，按单一真相源原则管理 docs/design/ 生命周期与实现后归档交接。"

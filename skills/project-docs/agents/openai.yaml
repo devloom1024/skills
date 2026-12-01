@@ -1,4 +1,4 @@
 interface:
-  display_name: "项目工程上下文"
-  short_description: "管理 AGENTS 规则、前置设计文档、正式契约、当前参考与决策记录，覆盖初始化、设计、迁移与维护"
-  default_prompt: "使用 $project-docs，根据项目当前状态与任务选择初始化、前置设计、迁移或维护流程，按唯一所有者原则同步 AGENTS、设计文档、正式契约、docs 参考与决策记录。"
+  display_name: "项目文档治理"
+  short_description: "定义项目文档目录协议、唯一所有者归属与 AGENTS.md 治理，覆盖初始化、旧树迁移与 check_docs 漂移审计"
+  default_prompt: "使用 $project-docs，按目录骨架与五类唯一所有者协议执行项目文档初始化、旧文档树迁移或导航/预算漂移审计，并运行 check_docs.py 验证。"

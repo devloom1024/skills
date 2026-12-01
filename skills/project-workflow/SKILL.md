@@ -31,8 +31,10 @@ description: >-
 
 ## 编写与有界闭环模式
 
-编写工作流时可参考 [质量维护示例](assets/workflows/quality-maintenance.yml)，按实际需求裁剪步骤，不强塞无关治理环节：
-- **单向有界修复闭环**：首版不支持无限循环、并行、变量插值或任意 Shell 字段；需要“实施/简化 → 评审 → 修复 → 复核 → 文档同步”闭环时，使用显式的有界步骤配合 `when` 条件（如 `simplify -> review (isolated) -> remediate -> recheck (isolated) -> docs`）。
+编写工作流时按实际需求选择或裁剪示例，不强塞无关治理环节：
+- **纯本仓工作流（零外部依赖）**：[代码简化闭环](assets/workflows/code-cleanup.yml) · [PR 交付收尾](assets/workflows/pr-delivery.yml) · [事故复盘沉淀规范](assets/workflows/incident-to-standards.yml)
+- **联动 `pstack` 完整研发流（需额外安装对应 `pstack` Skill）**：[Bug 排查与修复](assets/workflows/bug-fix-pstack.yml) · [新功能完整开发](assets/workflows/feature-dev-pstack.yml)
+- **单向有界修复闭环**：首版不支持无限循环、并行、变量插值或任意 Shell 字段；需要“修改 → 评审 → 修复 → 复核”闭环时，使用显式的有界步骤配合 `when` 条件（如 `simplify -> review (isolated) -> remediate -> recheck (isolated)`）。
 - **细粒度条件拆分**：`when` 引用已结算的前序 step 汇总字段；若两个 Skill 之间需要条件分流，拆分为两个独立 step。
 
 ## 交付要求

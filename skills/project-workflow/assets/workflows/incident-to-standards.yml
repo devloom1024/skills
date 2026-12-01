@@ -1,0 +1,35 @@
+version: 1
+name: incident-to-standards
+description: 纯本仓事故复盘进化闭环：先完成证据驱动事故复盘，再将长期防错沉淀为工程规范与 AGENTS 摘要，最后执行文档体检（仅依赖 incident-postmortem、engineering-standards 与 project-docs）。
+
+steps:
+  - id: postmortem
+    name: 事故证据复盘
+    skills:
+      - name: incident-postmortem
+        instruction: |
+          基于可核实证据整理事故时间线、触发条件、根本原因、漏检分析与带完成条件的防复发措施，严格区分已证实事实、推测与未知项。
+          只读请求下仅输出复盘草稿不改文件；若关键证据缺失且阻塞后续防错提炼，保留 has_unresolved=true。
+
+  - id: codify
+    name: 沉淀防错规范与常驻摘要
+    when:
+      all:
+        - {step: postmortem, field: status, equals: completed}
+        - {step: postmortem, field: has_unresolved, equals: false}
+    skills:
+      - name: engineering-standards
+        instruction: |
+          将复盘暴露的系统性防错要求沉淀为 docs/standards/（含 defensive-patterns/）可检验条款，明确力度词、判据、例外与自动检查入口，并同步精简摘要至根或子树 AGENTS.md。
+          只读请求下仅列出待新增条款不改文件；若本次事故无需新增长期规范则明确说明无改动。
+
+  - id: audit_docs
+    name: 导航与常驻预算体检
+    when:
+      all:
+        - {step: codify, field: status, equals: completed}
+        - {step: codify, field: changed, equals: true}
+    skills:
+      - name: project-docs
+        instruction: |
+          核对复盘文档、新增规范与 AGENTS.md 之间的双向链接可达性及常驻文档篇幅预算，运行项目内 check_docs.py（若已接入），报告检查结果与未验证边界。

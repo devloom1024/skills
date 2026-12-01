@@ -1,0 +1,4 @@
+interface:
+  display_name: "事故复盘"
+  short_description: "以证据驱动方式撰写 docs/postmortem/ 事故复盘，严格区分事实与推测并产出可验证防复发措施"
+  default_prompt: "使用 $incident-postmortem，基于可核实证据整理事故时间线、根因、漏检分析与可验证防复发措施，并明确需反哺至长期工程规范与系统参考的联动项。"

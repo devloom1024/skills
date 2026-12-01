@@ -1,0 +1,92 @@
+# Optional pstack integration workflow: requires external pstack skills (how, architect, blast-radius)
+# alongside local Devloom skills (system-design, code-review, system-reference, project-docs).
+version: 1
+name: feature-dev-pstack
+description: 联动 pstack 的新功能完整开发闭环：现状摸底与前置设计、代码级定形与实现、独立爆炸半径核验与评审、有界修复复核，以及现状文档同步与设计归档（需额外安装 pstack 的 how、architect、blast-radius）。
+
+steps:
+  - id: explore_and_design
+    name: 现状摸底与前置方案设计
+    skills:
+      - name: how
+        instruction: |
+          只读梳理目标子系统的现有架构、模块所有权与扩展点，确认新功能的落位与现有约束。
+      - name: system-design
+        instruction: |
+          基于现状梳理结果起草或核对 docs/design/ 目标设计、备选方案取舍、正式契约草案与验收条件（严禁提前改写现状参考文档；只读请求下仅输出方案草案）。
+          若存在必须由用户拍板的未决产品或架构取舍，必须保留 has_unresolved=true 暂停等待确认，不直接进入编码。
+
+  - id: architect_and_implement
+    name: 接口定形与功能实现
+    when:
+      all:
+        - {step: explore_and_design, field: status, equals: completed}
+        - {step: explore_and_design, field: has_unresolved, equals: false}
+    skills:
+      - name: architect
+        instruction: |
+          对照目标设计、正式契约与项目 AGENTS.md，先敲定跨边界核心类型、函数签名与模块所有权，再在授权范围内完成功能实现与行为验证测试。
+          只读请求下仅产出类型与接口设计草图，不修改源码文件。
+
+  - id: review_and_blast
+    name: 独立爆炸半径核验与代码评审
+    context: isolated
+    when:
+      step: architect_and_implement
+      field: changed
+      equals: true
+    skills:
+      - name: blast-radius
+        instruction: |
+          在独立视角下排查本次新功能改动在 diff 之外可能波及的隐蔽路径或契约边界，用实跑脚本或测试证明关键安全前提。
+      - name: code-review
+        instruction: |
+          对照活跃设计文档、正式契约与项目规范执行严格只读快照评审，核查正确性、权限边界、数据完整性、失败恢复与验证有效性。
+
+  - id: remediate
+    name: 定向修复评审问题
+    when:
+      all:
+        - {step: review_and_blast, field: status, equals: completed}
+        - {step: review_and_blast, field: has_unresolved, equals: true}
+    skills:
+      - name: architect
+        instruction: |
+          在既定类型边界与正式契约内修复 review_and_blast 指出的已证实缺陷或规范违反，并补充运行验证。
+          若无修改授权或涉及需用户决策的行为取舍，保持现状不越权修改并保留 has_unresolved=true。
+
+  - id: recheck
+    name: 独立复核最终改动
+    context: isolated
+    when:
+      step: remediate
+      field: changed
+      equals: true
+    skills:
+      - name: code-review
+        instruction: |
+          只读复核本轮最终净改动（含 architect_and_implement 与 remediate），确认先前缺陷已消除且未引入新回归。
+
+  - id: deliver_docs
+    name: 现状同步、设计归档与体检
+    when:
+      any:
+        - all:
+            - {step: architect_and_implement, field: changed, equals: true}
+            - {step: review_and_blast, field: status, equals: completed}
+            - {step: review_and_blast, field: has_unresolved, equals: false}
+        - all:
+            - {step: remediate, field: changed, equals: true}
+            - {step: recheck, field: status, equals: completed}
+            - {step: recheck, field: has_unresolved, equals: false}
+    skills:
+      - name: system-reference
+        instruction: |
+          基于通过评审的已实现代码与正式契约，在文档维护授权范围内将稳定下来的架构组成、子系统语义与模块用法迁入唯一现状参考所有者；只读请求下仅列待同步项。
+      - name: system-design
+        instruction: |
+          存在对应活跃设计文档时，先确认稳定事实已由 system-reference 与正式契约完整承接且重要选型取舍已记入决策记录（Notes / ADR）。
+          只读请求下仅列待归档清单；获写盘授权时将原活跃设计标为 implemented 并移入 docs/design/archive/（若无额外追溯价值则直接删除）。无对应活跃设计时跳过。
+      - name: project-docs
+        instruction: |
+          修复全仓导航可达性与交叉链接，检查常驻文档预算并运行项目内 check_docs.py（若已接入），输出最终采用状态、检查结果与未验证边界（若变更了操作步骤或测试命令，提示按需调用 project-guides 同步）。

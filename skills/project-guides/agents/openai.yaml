@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目操作与使用指南"
+  short_description: "撰写与维护开发环境、测试映射、贡献者 Cookbook 与产品用户操作指南，强调实跑核实与可观察结果"
+  default_prompt: "使用 $project-guides，对照真实配置与命令撰写或更新 docs/development.md、docs/testing.md、docs/cookbook/ 或 docs/user/ 操作指南，并标明实跑验证与未覆盖边界。"

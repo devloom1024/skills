@@ -1,0 +1,88 @@
+# Optional pstack integration workflow: requires external pstack skills (how, why, tdd, blast-radius)
+# alongside local Devloom skills (code-review, system-reference, project-docs).
+version: 1
+name: bug-fix-pstack
+description: 联动 pstack 的 Bug 排查与修复完整闭环：只读代码走查与历史考古、TDD 复现修复、独立视角爆炸半径实证与代码评审、有界修复复核及现状文档同步（需额外安装 pstack 的 how、why、tdd、blast-radius）。
+
+steps:
+  - id: investigate
+    name: 只读根因排查与历史考古
+    skills:
+      - name: how
+        instruction: |
+          只读追踪故障现象对应的真实运行流、状态边界与关键调用链，定位首次偏离预期的位置，不修改任何代码。
+      - name: why
+        instruction: |
+          核查相关提交与变更记录，确认当前行为属于缺陷还是刻意保留的历史约束与兼容边界。
+          若仅要求只读排查或根因证据尚不充分，必须保留 has_unresolved=true 以停止在排查结论，禁止盲目改码。
+
+  - id: reproduce_and_fix
+    name: 复现与根因修复
+    when:
+      all:
+        - {step: investigate, field: status, equals: completed}
+        - {step: investigate, field: has_unresolved, equals: false}
+    skills:
+      - name: tdd
+        instruction: |
+          在已确认根因的前提下，优先编写最小失败回归测试或可执行复现验证缺陷，再实施最小根因修复并确认验证通过（若测试路径成本过高按 tdd 规则选用最贴近的可执行校验）。
+          只读请求下仅输出复现与修复方案，不修改任何文件。
+
+  - id: review_and_blast
+    name: 独立爆炸半径核验与代码评审
+    context: isolated
+    when:
+      step: reproduce_and_fix
+      field: changed
+      equals: true
+    skills:
+      - name: blast-radius
+        instruction: |
+          在独立视角下排查本次修复在 diff 之外的隐蔽影响面，针对最关键的安全前提用实跑脚本或命令验证，不接受口头断言。
+      - name: code-review
+        instruction: |
+          对本次修复执行严格只读快照评审，核查是否真正解决根因、是否引入回归或测试假绿，如实报告已证实缺陷与验证缺口。
+
+  - id: remediate
+    name: 定向修复评审问题
+    when:
+      all:
+        - {step: review_and_blast, field: status, equals: completed}
+        - {step: review_and_blast, field: has_unresolved, equals: true}
+    skills:
+      - name: tdd
+        instruction: |
+          针对 review_and_blast 检出的已证实缺陷、爆炸半径风险或规范违反，在当前授权范围内做最小修正并补充回归验证。
+          若无修改授权或需用户做行为取舍，保持现状不越权修改并保留 has_unresolved=true。
+
+  - id: recheck
+    name: 独立复核最终修复
+    context: isolated
+    when:
+      step: remediate
+      field: changed
+      equals: true
+    skills:
+      - name: code-review
+        instruction: |
+          只读复核本轮最终净改动（含 reproduce_and_fix 与 remediate），确认先前缺陷已消除且未引入新回归。
+
+  - id: sync_docs
+    name: 现状文档同步与体检
+    when:
+      any:
+        - all:
+            - {step: reproduce_and_fix, field: changed, equals: true}
+            - {step: review_and_blast, field: status, equals: completed}
+            - {step: review_and_blast, field: has_unresolved, equals: false}
+        - all:
+            - {step: remediate, field: changed, equals: true}
+            - {step: recheck, field: status, equals: completed}
+            - {step: recheck, field: has_unresolved, equals: false}
+    skills:
+      - name: system-reference
+        instruction: |
+          若本次 Bug 修复改变了公开语义、边界行为或已知限制，在文档维护授权范围内同步更新受影响的现状参考；无对外语义变化时明确说明无需更新。
+      - name: project-docs
+        instruction: |
+          核对受影响文档导航可达性并运行项目内 check_docs.py（若已接入）；若本次故障暴露了高代价系统性漏检，在交付报告中提示用户按需另跑 incident-to-standards.yml。

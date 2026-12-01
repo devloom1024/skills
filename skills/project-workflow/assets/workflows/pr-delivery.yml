@@ -1,0 +1,37 @@
+version: 1
+name: pr-delivery
+description: 纯本仓 PR 交付前检查与文档收尾闭环：先执行独立代码评审，再按需同步系统现状文档并完成治理体检（仅依赖 code-review、system-reference 与 project-docs）。
+
+steps:
+  - id: review
+    name: 独立上下文代码评审
+    context: isolated
+    skills:
+      - name: code-review
+        instruction: |
+          在独立视角下只读评审本次待交付改动，对照项目活跃设计文档（若有）、正式契约与 AGENTS.md 核查正确性、回归风险、权限边界与测试有效性。
+          如实报告已证实缺陷、规范不符合与验证缺口；若发现阻断性未决问题须保留 has_unresolved=true。
+
+  - id: sync_reference
+    name: 同步系统现状参考
+    when:
+      all:
+        - {step: review, field: status, equals: completed}
+        - {step: review, field: has_unresolved, equals: false}
+    skills:
+      - name: system-reference
+        instruction: |
+          基于通过评审的已实现代码与正式契约，核对受影响的架构图谱、子系统语义与模块 README 现状参考。
+          只读请求下仅列出待同步项；获文档维护授权时更新受影响现状参考，纯内部重构无对外语义变化时明确说明无需更新。
+
+  - id: audit_docs
+    name: 导航核验与文档体检
+    when:
+      all:
+        - {step: sync_reference, field: status, equals: completed}
+        - {step: sync_reference, field: has_unresolved, equals: false}
+    skills:
+      - name: project-docs
+        instruction: |
+          核对受影响文档的入口导航可达性、已完成设计的归档状态（若有）、决策记录链接与常驻文档预算，并运行项目内 check_docs.py（若已接入）。
+          只读请求下仅报告待修复项不改文件；输出最终检查结果与未验证边界。

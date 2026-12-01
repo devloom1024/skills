@@ -1,0 +1,4 @@
+interface:
+  display_name: "工程规范与防错规则"
+  short_description: "提炼与维护 docs/standards/ 工程规范、防错模式及 AGENTS.md 核心规则摘要，强调可检验判据与门禁落地"
+  default_prompt: "使用 $engineering-standards，将已确认的团队约定、硬约束或复盘防错沉淀为具备明确力度词、判据与检查入口的 docs/standards/ 规范，并同步核心摘要至 AGENTS.md。"

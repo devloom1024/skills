@@ -95,11 +95,11 @@ def parse_frontmatter(text: str, path: Path) -> tuple[dict[str, str], str]:
     return result, body
 
 
-def lint_skill_packages(errors: list[str]) -> None:
+def lint_skill_packages(errors: list[str]) -> int:
     skill_dirs = sorted(p for p in SKILLS_DIR.iterdir() if p.is_dir() and not p.name.startswith("."))
     if not skill_dirs:
         errors.append("No skill directories found under skills/")
-        return
+        return 0
     for skill_dir in skill_dirs:
         name = skill_dir.name
         skill_md = skill_dir / "SKILL.md"
@@ -175,12 +175,55 @@ def lint_skill_packages(errors: list[str]) -> None:
                 if tpl_file.resolve() not in direct_targets:
                     errors.append(f"{tpl_file.relative_to(ROOT)}: template not linked in 1 hop from {skill_md.relative_to(ROOT)}")
 
+        wf_dir = skill_dir / "assets/workflows"
+        if wf_dir.is_dir():
+            for wf_file in sorted(
+                p for p in wf_dir.rglob("*")
+                if p.is_file() and p.suffix.lower() in (".yml", ".yaml")
+            ):
+                if wf_file.resolve() not in direct_targets:
+                    errors.append(f"{wf_file.relative_to(ROOT)}: workflow sample not linked in 1 hop from {skill_md.relative_to(ROOT)}")
 
-def lint_forbidden_tokens_and_links(errors: list[str]) -> None:
+    readme_path = ROOT / "README.md"
+    if readme_path.is_file():
+        readme_text = readme_path.read_text(encoding="utf-8")
+        for skill_dir in skill_dirs:
+            expected_link = f"skills/{skill_dir.name}/SKILL.md"
+            if expected_link not in readme_text:
+                errors.append(f"README.md: missing link to {expected_link}")
+
+    return len(skill_dirs)
+
+
+def escapes_skill_package(md_path: Path, local_part: str, owner_skill: Path) -> bool:
+    """Return True if a relative markdown link traverses above owner_skill at any step."""
+    if not local_part:
+        return False
+    normalized = local_part.replace("\\", "/")
+    if normalized.startswith("/") or re.match(r"^[a-zA-Z]:", normalized):
+        return True
+    rel_dir = md_path.parent.resolve().relative_to(owner_skill.resolve())
+    depth = len(rel_dir.parts)
+    for part in normalized.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                return True
+        else:
+            depth += 1
+    resolved = (md_path.parent / local_part).resolve()
+    return not resolved.is_relative_to(owner_skill.resolve())
+
+
+def lint_forbidden_tokens_and_links(errors: list[str], root: Path = ROOT) -> None:
+    root_resolved = root.resolve()
+    skills_root = (root_resolved / "skills").resolve()
     excluded_parts = {".git", ".cache", "__pycache__", ".venv"}
     all_files = sorted(
-        p for p in ROOT.rglob("*")
-        if p.is_file() and not (set(p.relative_to(ROOT).parts) & excluded_parts)
+        p for p in root_resolved.rglob("*")
+        if p.is_file() and not (set(p.relative_to(root_resolved).parts) & excluded_parts)
     )
     md_files = [p for p in all_files if p.suffix.lower() == ".md"]
 
@@ -201,7 +244,7 @@ def lint_forbidden_tokens_and_links(errors: list[str]) -> None:
         headings_index[md.resolve()] = slugs
 
     for path in all_files:
-        rel = path.relative_to(ROOT)
+        rel = path.relative_to(root_resolved)
         if rel.as_posix() == "scripts/lint_skills.py":
             continue
         text = path.read_text(encoding="utf-8")
@@ -211,7 +254,13 @@ def lint_forbidden_tokens_and_links(errors: list[str]) -> None:
                     errors.append(f"{rel}:{lineno}: forbidden pattern ({reason})")
 
     for md in md_files:
-        rel = md.relative_to(ROOT)
+        rel = md.relative_to(root_resolved)
+        md_resolved = md.resolve()
+        owner_skill: Path | None = None
+        if md_resolved.is_relative_to(skills_root):
+            rel_to_skills = md_resolved.relative_to(skills_root)
+            if rel_to_skills.parts:
+                owner_skill = skills_root / rel_to_skills.parts[0]
         prose_text = check_docs.prose(md.read_text(encoding="utf-8"))
         for lineno, target, unresolved in check_docs.links(prose_text):
             if unresolved:
@@ -222,8 +271,13 @@ def lint_forbidden_tokens_and_links(errors: list[str]) -> None:
             path_part, _, frag = target.partition("#")
             local_part = unquote(path_part)
             frag = unquote(frag)
-            resolved = md.resolve() if not local_part else (md.parent / local_part).resolve()
-            if not resolved.is_relative_to(ROOT):
+            escaped_skill = owner_skill is not None and escapes_skill_package(md_resolved, local_part, owner_skill)
+            if escaped_skill:
+                errors.append(
+                    f"{rel}:{lineno}: cross-skill or package-escaping link violates standalone isolation: {target}"
+                )
+            resolved = md_resolved if not local_part else (md_resolved.parent / local_part).resolve()
+            if not resolved.is_relative_to(root_resolved):
                 errors.append(f"{rel}:{lineno}: link escapes repository root: {target}")
             elif not resolved.exists():
                 errors.append(f"{rel}:{lineno}: broken local link: {target}")
@@ -231,6 +285,46 @@ def lint_forbidden_tokens_and_links(errors: list[str]) -> None:
                 slugs = headings_index[resolved]
                 if slugify_heading(frag) not in slugs and frag not in slugs:
                     errors.append(f"{rel}:{lineno}: broken heading anchor #{frag} in {target}")
+
+
+def test_cross_skill_isolation(errors: list[str]) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp).resolve()
+        (repo / "README.md").write_text("# Root\n", encoding="utf-8")
+        a_refs = repo / "skills/skill-a/references"
+        b_dir = repo / "skills/skill-b"
+        a_refs.mkdir(parents=True)
+        b_dir.mkdir(parents=True)
+        (a_refs / "guide.md").write_text("# Guide\n\n## Section\n", encoding="utf-8")
+        (b_dir / "SKILL.md").write_text("# B\n", encoding="utf-8")
+        (repo / "skills/skill-a/SKILL.md").write_text(
+            "# A\n\n"
+            "[ok](references/guide.md#section)\n"
+            "[cross](../skill-b/SKILL.md)\n"
+            "[broken-cross](../skill-b/missing.md)\n"
+            "[roundtrip](../skill-a/references/guide.md)\n"
+            "[root-escape](../../README.md)\n",
+            encoding="utf-8",
+        )
+        found: list[str] = []
+        lint_forbidden_tokens_and_links(found, root=repo)
+        isolation_lines = sorted(
+            err for err in found if "cross-skill or package-escaping link" in err
+        )
+        expected_targets = [
+            "../skill-b/SKILL.md",
+            "../skill-b/missing.md",
+            "../skill-a/references/guide.md",
+            "../../README.md",
+        ]
+        if len(isolation_lines) != len(expected_targets) or not all(
+            any(t in err for err in isolation_lines) for t in expected_targets
+        ):
+            errors.append(
+                f"test_cross_skill_isolation mismatch: expected {expected_targets}, got {found}"
+            )
+        if any("references/guide.md#section" in err for err in found):
+            errors.append(f"test_cross_skill_isolation false positive on valid intra-skill link: {found}")
 
 
 def test_check_docs(errors: list[str]) -> None:
@@ -315,33 +409,82 @@ def test_check_docs(errors: list[str]) -> None:
 
 
 def test_check_workflow(errors: list[str]) -> None:
-    sample = SKILLS_DIR / "project-workflow/assets/workflows/quality-maintenance.yml"
-    raw = sample.read_text(encoding="utf-8")
-
-    # 1. Force stdlib parser path explicitly.
-    try:
-        parsed_std = check_workflow.load_yaml(raw, force_stdlib=True)
-        steps, skills = check_workflow.validate(parsed_std)
-        if steps != ["simplify", "review", "remediate", "recheck", "docs"]:
-            errors.append(f"quality-maintenance.yml unexpected steps: {steps}")
-        if skills != ["code-simplification", "code-review", "project-docs"]:
-            errors.append(f"quality-maintenance.yml unexpected skills: {skills}")
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"check_workflow stdlib validation of quality-maintenance.yml failed: {exc}")
-
-    # 2. Subprocess CLI check (--json).
-    proc = subprocess.run(
-        [sys.executable, str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"), str(sample), "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
+    allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
+    expected_workflows = {
+        "code-cleanup.yml": (
+            ["simplify", "review", "remediate", "recheck"],
+            ["code-simplification", "code-review"],
+            False,
+        ),
+        "pr-delivery.yml": (
+            ["review", "sync_reference", "audit_docs"],
+            ["code-review", "system-reference", "project-docs"],
+            False,
+        ),
+        "incident-to-standards.yml": (
+            ["postmortem", "codify", "audit_docs"],
+            ["incident-postmortem", "engineering-standards", "project-docs"],
+            False,
+        ),
+        "bug-fix-pstack.yml": (
+            ["investigate", "reproduce_and_fix", "review_and_blast", "remediate", "recheck", "sync_docs"],
+            ["how", "why", "tdd", "blast-radius", "code-review", "system-reference", "project-docs"],
+            True,
+        ),
+        "feature-dev-pstack.yml": (
+            ["explore_and_design", "architect_and_implement", "review_and_blast", "remediate", "recheck", "deliver_docs"],
+            ["how", "system-design", "architect", "blast-radius", "code-review", "system-reference", "project-docs"],
+            True,
+        ),
+    }
+    workflows_dir = SKILLS_DIR / "project-workflow/assets/workflows"
+    actual_workflows = sorted(
+        p.name for p in workflows_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in (".yml", ".yaml")
     )
-    if proc.returncode != 0:
-        errors.append(f"check_workflow CLI exited with {proc.returncode}: {proc.stdout} {proc.stderr}")
-    else:
-        payload = json.loads(proc.stdout)
-        if not payload.get("valid"):
-            errors.append(f"check_workflow CLI reported invalid: {payload}")
+    if set(actual_workflows) != set(expected_workflows.keys()):
+        errors.append(
+            f"project-workflow/assets/workflows mismatch: disk={actual_workflows}, expected={sorted(expected_workflows.keys())}"
+        )
+    repo_skills = {p.name for p in SKILLS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")}
+    for filename in sorted(set(actual_workflows) | set(expected_workflows.keys())):
+        sample = workflows_dir / filename
+        if not sample.is_file():
+            errors.append(f"Missing workflow sample: {sample.relative_to(ROOT)}")
+            continue
+        raw = sample.read_text(encoding="utf-8")
+
+        # 1. Force stdlib parser path explicitly.
+        try:
+            parsed_std = check_workflow.load_yaml(raw, force_stdlib=True)
+            steps, skills = check_workflow.validate(parsed_std)
+            allow_external = filename.endswith("-pstack.yml")
+            if filename in expected_workflows:
+                exp_steps, exp_skills, allow_external = expected_workflows[filename]
+                if steps != exp_steps:
+                    errors.append(f"{filename} unexpected steps: {steps}")
+                if skills != exp_skills:
+                    errors.append(f"{filename} unexpected skills: {skills}")
+            allowed = repo_skills | (allowed_pstack_skills if allow_external else set())
+            unknown_skills = [s for s in skills if s not in allowed]
+            if unknown_skills:
+                errors.append(f"{filename} references disallowed or unknown skill(s): {unknown_skills}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"check_workflow stdlib validation of {filename} failed: {exc}")
+
+        # 2. Subprocess CLI check (--json).
+        proc = subprocess.run(
+            [sys.executable, str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"), str(sample), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            errors.append(f"check_workflow CLI ({filename}) exited with {proc.returncode}: {proc.stdout} {proc.stderr}")
+        else:
+            payload = json.loads(proc.stdout)
+            if not payload.get("valid"):
+                errors.append(f"check_workflow CLI ({filename}) reported invalid: {payload}")
 
     # 3. Positive tests: `not`, `context: isolated`, apostrophes, indentless sequences,
     #    multi-line JSON/flow, and literal block `---` / `...` / `\t`.
@@ -438,8 +581,9 @@ steps:
 
 def main() -> int:
     errors: list[str] = []
-    lint_skill_packages(errors)
+    skill_count = lint_skill_packages(errors)
     lint_forbidden_tokens_and_links(errors)
+    test_cross_skill_isolation(errors)
     test_check_docs(errors)
     test_check_workflow(errors)
 
@@ -449,7 +593,10 @@ def main() -> int:
         print(f"FAILED: {len(errors)} issue(s) found.", file=sys.stderr)
         return 1
 
-    print("OK: All 4 skills, frontmatter, openai.yaml files, links/anchors, leak guards, and validator unit tests passed.")
+    print(
+        f"OK: All {skill_count} skills, frontmatter, openai.yaml files, links/anchors, "
+        "cross-skill isolation, leak guards, and validator unit tests passed."
+    )
     return 0
 
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "系统现状参考文档"
+  short_description: "对照源码维护已实现系统的全局架构、跨模块子系统与模块 README 现状参考文档"
+  default_prompt: "使用 $system-reference，对照真实源码与正式契约撰写、更新或审计已实现系统的 docs/architecture.md、docs/subsystems/ 与模块 README.md，确保严格记录当前事实。"
