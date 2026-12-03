@@ -37,7 +37,7 @@ python3 scripts/check_docs.py . --config docs/doc-rules.json --json
 }
 ```
 
-- **字段校验**：仅允许 `required_files`、`exclude`、`budgets` 三个顶层键；路径必须为规范的仓库相对 POSIX 路径，禁止 `..` 越界；被列入 `required_files` 或 `budgets` 的文件若同时命中排除规则会直接报错（防止误屏蔽受管文档）。
+- **字段校验与一致性**：仅允许 `required_files`、`exclude`、`budgets` 三个顶层键；路径必须为规范的仓库相对 POSIX 路径，禁止 `..` 越界；被列入 `required_files` 或 `budgets` 的文件若同时命中排除规则会直接报错（防止误屏蔽受管文档）。凡列入 `budgets` 的核心常驻入口文件（如 `AGENTS.md`、`docs/AGENTS.md`、`docs/architecture.md` 等），应当同步列入 `required_files`，避免入口被误删时仅跳过预算检查。
 - **计量口径**：`words` 按空白分词计量纯英文文档；`mixed` 按“单个 CJK 字符 + 非 CJK 词数”计量中文或中英混排文档（覆盖含代码块在内的全文，不等同于模型 Token 数）。预算按确切文件路径逐一配置，新增或移动常驻文档时同步更新（超限处置原则见 [目录与导航总览](overview.md#篇幅与自动检查)）。
 
 ## 正式契约检查衔接

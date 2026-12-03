@@ -27,9 +27,9 @@
 | 已有 `AGENTS.md` 或全仓/局部硬约束 | 按 [AGENTS 规范](../core/agents.md) 与模板完整重构根/子树 `AGENTS.md` 与 `docs/AGENTS.md`（禁止仅在旧文件末尾追加链接敷衍）；展开细则入 `docs/standards/` | 本 Skill + `engineering-standards` |
 | 已有 `docs/standards/` 存量规范 | 逐篇核对源码、清理与新文档体系冲突的旧规定并补齐遗漏模块约定，全目录统一重构为分级标签与正反例格式 | `engineering-standards` |
 | 尚未实现或进行中的有效设计 | 迁入 `docs/design/` 活跃区，明确状态、契约草案与验收边界 | `system-design` |
-| 已实现的旧设计稿 | 核对源码将稳定现状、有效图表与核心语义高保真迁入 `system-reference` 与正式契约；含重要取舍或演进追溯价值的原稿标为 `implemented` 移入 `docs/design/archive/`，无额外价值则删除 | `system-design` + `system-reference` |
-| 系统架构、子系统与模块说明 | 核对真实源码后迁入 `docs/architecture.md`、`docs/subsystems/` 与模块 `README.md`，保留并更新有效 Mermaid 图表与示例 | `system-reference` |
-| 环境、测试、操作与用户指南 | 核实真实命令、配置默认值与界面后归入 `docs/development.md`、`docs/testing.md`、`docs/cookbook/` 或 `docs/user/`，保留实用示例 | `project-guides` |
+| 已实现的旧设计稿 | 核对源码将稳定现状、有效图表与核心语义高保真迁入 `system-reference` 与正式契约（现状图剥离未落地未来组件，仅留真实扩展点）；仅对含重要演进脉络或偏差追溯价值的大稿标 `implemented` 移入 `docs/design/archive/`，已被现状参考与 ADR 完整吸收的薄稿直接删除 | `system-design` + `system-reference` |
+| 系统架构、子系统与模块说明 | 核对真实源码后迁入 `docs/architecture.md`、`docs/subsystems/` 与模块 `README.md`，保留并更新有效 Mermaid 图表与示例（剥离未落地未来节点） | `system-reference` |
+| 环境、测试、操作与用户指南 | 核实真实命令、配置默认值与界面后归入 `docs/development.md`、`docs/testing.md`、`docs/cookbook/` 或 `docs/user/`；面向管理员/运营的页面操作按读者拆分至 `docs/user/`，不全部混塞在子系统技术参考中 | `project-guides` |
 | 长期取舍理由与被否方案 | 迁入项目选定的决策记录体系（见 [Skill 插槽与决策记录适配](../core/adapters.md)），不虚构历史争论 | 项目既有 ADR / `write-notes-like-deepseek` |
 | 真实事故材料 | 有据可查的事件迁入 `docs/postmortem/`；现行防错规则同步至 `docs/standards/` 或 `AGENTS.md` | `incident-postmortem` |
 | 已完成执行计划、任务板、过程流水账与过期快照 | 提取仍有效的事实、已知限制与决策理由归位后，删除过程流水账 | 本 Skill |
