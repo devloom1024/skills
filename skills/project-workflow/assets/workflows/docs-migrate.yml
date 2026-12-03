@@ -114,7 +114,7 @@ steps:
       field: status
       equals: completed
     loop:
-      max_iterations: 2
+      max_iterations: 3
       until:
         step: fidelity_review
         field: has_unresolved
