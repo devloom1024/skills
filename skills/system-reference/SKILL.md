@@ -14,7 +14,7 @@ description: >-
 
 | 层级与默认位置 | 职责边界 | 按需加载详细规范 |
 |---|---|---|
-| 全局架构图谱 `docs/architecture.md` | 核心组成、依赖方向、关键请求/数据流、扩展点与全局协作约束 | [架构参考](references/architecture.md) |
+| 全局架构图谱 `docs/architecture.md` | 鸟瞰图、粗粒度代码地图（Codemap）、架构不变量、关键请求/数据流与扩展点 | [架构参考](references/architecture.md) |
 | 跨模块子系统 `docs/subsystems/` | 子系统类型、接口语义、状态机、提交点、并发/取消/恢复与兼容保证 | [子系统参考](references/subsystems.md) |
 | 单模块参考 `<module>/README.md` | 单个包/服务的用途、调用示例、配置项默认值与副作用、必要设计与已知限制 | [模块参考](references/module-readme.md) |
 

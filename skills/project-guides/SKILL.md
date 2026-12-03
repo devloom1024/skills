@@ -17,7 +17,7 @@ description: >-
 | `docs/development.md` | 贡献者：首次环境准备、日常启动/构建命令与 CI 职责概览 | [开发文档指南](references/development.md) |
 | `docs/testing.md` | 贡献者：测试层级、“改什么跑什么”验证映射、隔离策略与结果解释 | [测试文档指南](references/testing.md) |
 | `docs/cookbook/` | 贡献者：一篇完成一个实现、集成或维护任务的单任务教程 | [Cookbook 指南](references/cookbook.md) |
-| `docs/user/` | 产品消费者/管理员/扩展开发者：面向用户目标的起步、任务与功能使用说明 | [产品使用文档指南](references/user.md) |
+| `docs/user/` | 产品消费者/管理员/扩展开发者：按 Diátaxis 四象限区分起步、任务、参考与概念说明 | [产品使用文档指南](references/user.md) |
 
 - **区分教程与参考**：起步与操作按前提顺序编排编号步骤，每步给可观察验证结果；日常命令与配置查询分节列出，避免在同一段落混杂长篇步骤与字段字典。
 - **不越界**：跨模块接口语义归 `system-reference`，未实现方案归 `system-design`，编码规范归 `engineering-standards`，长期选型理由归决策记录（Notes / ADR）。

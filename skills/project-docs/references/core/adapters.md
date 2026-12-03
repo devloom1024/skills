@@ -35,9 +35,9 @@
    安装完成后读取实际落盘的 `SKILL.md` 及配套校验入口，并在项目开发文档中记录所用来源仓库与版本/提交修订（避免写本机绝对路径）。若网络受限或缺少 `npx`，如实报告并询问是否改用方案 ③。
 
 ### 优先级 3：项目自包含轻量 ADR 兜底
-当用户选择不引入外部依赖或处于离线环境时，可在 `docs/decisions/`（或 `.agents/notes/`）建立轻量 Markdown 决策记录：
-- 每篇聚焦单一决策，使用 `YYYY-MM-DD-<topic>.md` 命名，包含：**状态**（`accepted` / `superseded` / `deprecated`）、**背景与约束**、**备选方案对比**、**最终决定与代价**、**关联参考与实现路径**。
-- 决策被推翻时新建记录并将旧记录标为 `superseded by ...`，不篡改历史背景。存放在 `docs/` 下时纳入 `check_docs.py` 本地链接检查；存放在 `.agents/notes/` 下时在 `docs/AGENTS.md` 写明维护约定。
+当用户选择不引入外部依赖或处于离线环境时，可在 `docs/decisions/`（或 `.agents/notes/`）建立轻量 Markdown 决策记录（参考 MADR 精简结构）：
+- **聚焦难逆转的架构级取舍**：每篇保持 1～2 页（3 分钟内可读完），使用 `YYYY-MM-DD-<topic>.md` 或顺序编号 `0001-<topic>.md` 命名，包含：**状态**（`accepted` / `superseded` / `deprecated`）、**背景与决策驱动因素（Decision Drivers）**、**备选方案对比**、**最终决定与正负后果（Consequences）**、**推翻条件（何时重新评估）**以及**关联参考与实现路径**。
+- **不可变历史**：决策被推翻时新建记录并将旧记录标为 `superseded by ...`，不篡改历史背景。存放在 `docs/` 下时纳入 `check_docs.py` 本地链接检查；存放在 `.agents/notes/` 下时在 `docs/AGENTS.md` 写明维护约定。
 
 ## 3. 应用运行验证能力适配（初始化可选建议）
 
