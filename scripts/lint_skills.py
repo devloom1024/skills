@@ -578,6 +578,255 @@ steps:
         else:
             errors.append(f"check_workflow {label}: expected InvalidWorkflow but passed!")
 
+    # 4. Built-in skill catalog validation, workflow coverage, and --resolve regression tests.
+    sample_catalog = SKILLS_DIR / "project-workflow/assets/skills.yml"
+    try:
+        cat_parsed = check_workflow.load_yaml(sample_catalog.read_text(encoding="utf-8"), force_stdlib=True)
+        cat_skills = check_workflow.validate_catalog(cat_parsed)
+        missing_repo_skills = sorted(repo_skills - set(cat_skills))
+        if missing_repo_skills:
+            errors.append(f"assets/skills.yml missing repo skill(s): {missing_repo_skills}")
+        missing_pstack_skills = sorted(allowed_pstack_skills - set(cat_skills))
+        if missing_pstack_skills:
+            errors.append(f"assets/skills.yml missing pstack workflow skill(s): {missing_pstack_skills}")
+        for pskill in sorted(allowed_pstack_skills & set(cat_skills)):
+            if cat_skills[pskill]["source"] != "backnotprop/pstack":
+                errors.append(f"assets/skills.yml {pskill} expected source backnotprop/pstack, got {cat_skills[pskill]['source']}")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"assets/skills.yml validation failed: {exc}")
+
+    cat_cli = subprocess.run(
+        [sys.executable, str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"), "--check-catalog", str(sample_catalog), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if cat_cli.returncode != 0 or not json.loads(cat_cli.stdout).get("valid"):
+        errors.append(f"check_workflow --check-catalog failed: rc={cat_cli.returncode} out={cat_cli.stdout} err={cat_cli.stderr}")
+
+    # Empty catalog is valid.
+    try:
+        empty_skills = check_workflow.validate_catalog(
+            check_workflow.load_yaml("version: 1\nskills: {}\n", force_stdlib=True)
+        )
+        if empty_skills != {}:
+            errors.append(f"empty catalog returned unexpected entries: {empty_skills}")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"empty catalog rejected unexpectedly: {exc}")
+
+    invalid_catalogs = [
+        ("unknown install_cmd field", "version: 1\nskills:\n  a:\n    source: org/repo\n    install_cmd: rm -rf /\n"),
+        ("shell metachar in source", "version: 1\nskills:\n  a:\n    source: \"org/repo;id\"\n"),
+        ("http source rejected", "version: 1\nskills:\n  a:\n    source: http://example.com/org/repo\n"),
+        ("credentials in url", "version: 1\nskills:\n  a:\n    source: https://user:pass@github.com/org/repo\n"),
+        ("path traversal in url", "version: 1\nskills:\n  a:\n    source: https://github.com/org/../repo\n"),
+        ("invalid ref prefix", "version: 1\nskills:\n  a:\n    source: org/repo\n    ref: --evil\n"),
+        ("ref traversal", "version: 1\nskills:\n  a:\n    source: org/repo\n    ref: main..head\n"),
+        ("ref conflicts with tree url", "version: 1\nskills:\n  a:\n    source: https://github.com/org/repo/tree/main\n    ref: v1\n"),
+        ("invalid install mode", "version: 1\nskills:\n  a:\n    source: org/repo\n    install: everything\n"),
+        ("bad catalog version", "version: 2\nskills: {}\n"),
+    ]
+    for label, bad_cat in invalid_catalogs:
+        try:
+            check_workflow.validate_catalog(check_workflow.load_yaml(bad_cat, force_stdlib=True))
+        except check_workflow.InvalidWorkflow:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"catalog {label}: unexpected exception {type(exc).__name__}: {exc}")
+        else:
+            errors.append(f"catalog {label}: expected InvalidWorkflow but passed!")
+
+    # All built-in pstack workflows must resolve completely via built-in catalog with zero unknown skills.
+    with tempfile.TemporaryDirectory() as empty_tmp:
+        for pstack_wf in ("bug-fix-pstack.yml", "feature-dev-pstack.yml"):
+            p_proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"),
+                    str(workflows_dir / pstack_wf),
+                    "--resolve",
+                    "--project-root",
+                    empty_tmp,
+                    "--no-global",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if p_proc.returncode != 3:
+                errors.append(f"built-in resolve for {pstack_wf} expected rc=3, got {p_proc.returncode}: {p_proc.stdout}")
+            else:
+                p_payload = json.loads(p_proc.stdout)
+                p_res = p_payload.get("resolution", {})
+                if p_res.get("missing_unknown"):
+                    errors.append(f"built-in resolve for {pstack_wf} has unknown skills: {p_res['missing_unknown']}")
+
+    # End-to-end resolution test covering local, global, skills-lock.json priority over catalog,
+    # built-in catalog fallback, custom --catalog with ref + install: all deduplication,
+    # --no-catalog, lockfile_restore_command, and post-install ready=True.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        wf_path = root / ".agents/workflows/demo.yml"
+        wf_path.parent.mkdir(parents=True)
+        wf_path.write_text(
+            "version: 1\nname: resolve-demo\nsteps:\n"
+            "  - id: s1\n    skills:\n"
+            "      - name: local-skill\n        instruction: Use local.\n"
+            "      - name: global-skill\n        instruction: Use global.\n"
+            "      - name: lock-skill\n        instruction: Use lockfile.\n"
+            "      - name: blast-radius\n        instruction: Use lockfile override or built-in catalog.\n"
+            "      - name: how\n        instruction: Use built-in catalog.\n"
+            "      - name: mystery-skill\n        instruction: Unknown.\n",
+            encoding="utf-8",
+        )
+        (root / ".agents/skills/local-skill").mkdir(parents=True)
+        (root / ".agents/skills/local-skill/SKILL.md").write_text("# local\n", encoding="utf-8")
+
+        fake_global = root / "_fake_global_skills"
+        (fake_global / "global-skill").mkdir(parents=True)
+        (fake_global / "global-skill/SKILL.md").write_text("# global\n", encoding="utf-8")
+
+        # Project skills-lock.json takes priority over built-in catalog (e.g. forked blast-radius).
+        (root / "skills-lock.json").write_text(
+            json.dumps({
+                "version": 2,
+                "skills": {
+                    "lock-skill": {"source": "acme/lock-skills", "sourceType": "github"},
+                    "blast-radius": {"source": "internal-fork/pstack", "sourceType": "github", "commit": "abc1234"},
+                },
+            }),
+            encoding="utf-8",
+        )
+
+        res_proc = subprocess.run(
+            [
+                sys.executable,
+                str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"),
+                str(wf_path),
+                "--resolve",
+                "--global-dir",
+                str(fake_global),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res_proc.returncode != 3:
+            errors.append(f"check_workflow --resolve expected rc=3, got {res_proc.returncode}: {res_proc.stdout} {res_proc.stderr}")
+        else:
+            payload = json.loads(res_proc.stdout)
+            res = payload.get("resolution", {})
+            avail_names = [(a["name"], a["scope"]) for a in res.get("available", [])]
+            inst = {i["name"]: i for i in res.get("missing_installable", [])}
+            expected_inst_kinds = {
+                "lock-skill": "lockfile",
+                "blast-radius": "lockfile",
+                "how": "catalog",
+            }
+            actual_inst_kinds = {k: v["from"] for k, v in inst.items()}
+            if (
+                not payload.get("valid")
+                or payload.get("ready") is not False
+                or avail_names != [("local-skill", "project"), ("global-skill", "global")]
+                or actual_inst_kinds != expected_inst_kinds
+                or res.get("missing_unknown") != ["mystery-skill"]
+                or res.get("lockfile") != "skills-lock.json"
+                or not res.get("catalog")
+                or res.get("lockfile_restore_command") is not None
+            ):
+                errors.append(f"check_workflow --resolve unexpected payload: {payload}")
+            elif (
+                inst["blast-radius"]["install_project"]
+                != ["npx", "--yes", "skills", "add", "https://github.com/internal-fork/pstack/tree/abc1234", "--skill", "blast-radius", "-y"]
+                or inst["lock-skill"].get("lockfile_restore") != ["npx", "--yes", "skills", "install"]
+                or inst["how"]["install_project"]
+                != ["npx", "--yes", "skills", "add", "backnotprop/pstack", "--skill", "how", "-y"]
+            ):
+                errors.append(f"check_workflow --resolve unexpected install commands: {inst}")
+
+        # Verify --no-catalog moves catalog-only skills to missing_unknown and enables lockfile_restore_command.
+        nocat_proc = subprocess.run(
+            [
+                sys.executable,
+                str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"),
+                str(wf_path),
+                "--resolve",
+                "--no-catalog",
+                "--global-dir",
+                str(fake_global),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if nocat_proc.returncode != 3:
+            errors.append(f"check_workflow --no-catalog expected rc=3, got {nocat_proc.returncode}")
+        else:
+            nc_res = json.loads(nocat_proc.stdout).get("resolution", {})
+            if (
+                nc_res.get("missing_unknown") != ["how", "mystery-skill"]
+                or nc_res.get("lockfile_restore_command") != ["npx", "--yes", "skills", "install"]
+            ):
+                errors.append(f"check_workflow --no-catalog unexpected resolution: {nc_res}")
+
+        # Verify custom --catalog with install: all deduplicates repeated commands.
+        custom_cat = root / "custom-catalog.yml"
+        custom_cat.write_text(
+            "version: 1\nskills:\n"
+            "  how:\n    source: org/suite\n    install: all\n"
+            "  mystery-skill:\n    source: org/suite\n    install: all\n",
+            encoding="utf-8",
+        )
+        cc_proc = subprocess.run(
+            [
+                sys.executable,
+                str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"),
+                str(wf_path),
+                "--resolve",
+                "--catalog",
+                str(custom_cat),
+                "--global-dir",
+                str(fake_global),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if cc_proc.returncode != 3:
+            errors.append(f"check_workflow --catalog expected rc=3, got {cc_proc.returncode}")
+        else:
+            cc_res = json.loads(cc_proc.stdout).get("resolution", {})
+            suite_cmds = [c for c in cc_res.get("commands_project", []) if "org/suite" in c]
+            if cc_res.get("missing_unknown") != [] or suite_cmds != [["npx", "--yes", "skills", "add", "org/suite", "--skill", "*", "-y"]]:
+                errors.append(f"check_workflow --catalog install: all dedupe mismatch: {cc_res}")
+
+        # After installing remaining skills into project .agents/skills/, exit code becomes 0 and ready=True.
+        for rel_dir in ("lock-skill", "blast-radius", "how", "mystery-skill"):
+            d = root / ".agents/skills" / rel_dir
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "SKILL.md").write_text(f"# {rel_dir}\n", encoding="utf-8")
+
+        ready_proc = subprocess.run(
+            [
+                sys.executable,
+                str(SKILLS_DIR / "project-workflow/scripts/check_workflow.py"),
+                str(wf_path),
+                "--resolve",
+                "--global-dir",
+                str(fake_global),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if ready_proc.returncode != 0 or not json.loads(ready_proc.stdout).get("ready"):
+            errors.append(f"check_workflow --resolve after install expected rc=0 & ready=True: {ready_proc.returncode} {ready_proc.stdout}")
+
 
 def main() -> int:
     errors: list[str] = []

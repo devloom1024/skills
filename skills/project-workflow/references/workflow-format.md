@@ -81,8 +81,9 @@ when:
 
 ```sh
 python3 <skill-dir>/scripts/check_workflow.py <workflow.yml>
-python3 <skill-dir>/scripts/check_workflow.py <workflow.yml> --json
+python3 <skill-dir>/scripts/check_workflow.py <workflow.yml> --resolve --json
+python3 <skill-dir>/scripts/check_workflow.py --check-catalog <skill-dir>/assets/skills.yml --json
 ```
 
-- **退出码**：`0` 表示结构合法；`1` 表示 YAML 语法、字段或前向引用非法；`2` 表示文件不存在或读取失败。
-- **只读保证**：校验器不修改任何文件、不加载目标 Skill、不执行 `instruction`，也不检查运行时环境授权。
+- **退出码**：`0` 表示结构合法（携带 `--resolve` 时还表示全部 Skill 均已本地就绪）；`1` 表示 workflow 或来源清单语法、字段或前向引用非法；`2` 表示文件不存在或读取失败；`3` 表示结构合法但 `--resolve` 检测到缺失 Skill（详情见 JSON `resolution` 字段）。
+- **只读保证**：校验器（含 `--resolve` 与 `--check-catalog`）严格只读、无隐式联网，不修改任何文件、不执行安装命令、不执行 `instruction`，也不检查运行时环境授权。外部 Skill 来源清单与安装流程见 [外部 Skill 安装契约](skill-registry.md)。

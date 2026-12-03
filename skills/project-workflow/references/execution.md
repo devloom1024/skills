@@ -4,10 +4,10 @@
 
 ## 起点记录与上下文交接
 
-1. **隔离初始现场**：启动前记录用户授权范围、YAML 内容与涉及文件的初始快照/摘要（区分用户既有未提交修改、其他进程改动与本工作流各步产生的新改动），不使用 `git reset` / `stash` 改动用户工作区。本地 Git 查询统一使用只读无锁参数（`git --no-optional-locks -c diff.autoRefreshIndex=false` 及 `--no-ext-diff --no-textconv`）。
+1. **前置依赖就绪后再隔离初始现场**：若预检阶段按 [外部 Skill 安装契约](skill-registry.md) 经授权补齐了外部 Skill，须在安装与二次 `--resolve` 复检完成后，再记录用户授权范围、YAML 内容与涉及文件的初始快照/摘要（区分用户既有未提交修改、前置安装产物、其他进程改动与本工作流各步产生的新改动），确保项目级安装落盘的 `.agents/skills/` 或 `skills-lock.json` 不污染后续步骤的 `changed` 判定。不使用 `git reset` / `stash` 改动用户工作区；本地 Git 查询统一使用只读无锁参数（`git --no-optional-locks -c diff.autoRefreshIndex=false` 及 `--no-ext-diff --no-textconv`）。
 2. **`context: shared` 与 `context: isolated` 调度**：
    - **`shared`（默认）**：在当前主会话中依次应用各 Skill，向下一项传递统一的任务目标、授权边界、已发生的文件变更、保留义务、已发现问题与未验证范围。
-   - **`isolated`（独立子会话）**：当步骤声明 `context: isolated` 且宿主支持子 Agent 工具时，为该步启动干净的子 Agent 会话。主 Agent 仅向子 Agent 传入**客观输入包**（目标仓库路径、基准版本/本轮改动文件清单、用户授权边界与该步 `instruction`），**不灌入前序修改者的主观辩解或无关长篇参考**，从而消除“刚写完代码紧接着审自己”的确认偏误与上下文污染。子 Agent 完成后返回结构化证据与四项阶段结果，主 Agent 核对工作区状态后汇入流程账本。若当前宿主不支持子 Agent，自动回退为 `shared` 执行并在交付报告中标明 `shared (fallback)`。
+   - **`isolated`（独立子会话）**：当步骤声明 `context: isolated` 且宿主支持子 Agent 工具时，为该步启动干净的子 Agent 会话。主 Agent 仅向子 Agent 传入**客观输入包**（目标仓库路径、该步已解析的 `SKILL.md` 路径、基准版本/本轮改动文件清单、用户授权边界与该步 `instruction`），**不灌入前序修改者的主观辩解或无关长篇参考**，从而消除“刚写完代码紧接着审自己”的确认偏误与上下文污染。子 Agent 完成后返回结构化证据与四项阶段结果，主 Agent 核对工作区状态后汇入流程账本。若当前宿主不支持子 Agent，自动回退为 `shared` 执行并在交付报告中标明 `shared (fallback)`。
 
 ## 阶段结果
 
@@ -34,6 +34,6 @@ has_unresolved: false
 
 ## 有界修复闭环与收尾规则
 
-1. **前置全量预检**：在运行第一步前完成 YAML 结构校验与全部分支的 Skill 可用性核查，避免执行过半才因缺少后续 Skill 中断。
+1. **前置全量预检与依赖就绪**：在运行第一步前完成 YAML 结构校验、全部分支的 Skill 本地探测及经授权的外部 Skill 安装复检（见 [外部 Skill 安装契约](skill-registry.md)），避免执行过半才因缺少后续 Skill 中断。
 2. **有界“修改 → 独立评审 → 修复 → 独立复核”闭环**：只读评审本身不授予修改权限；若用户已授权实施维护，可通过显式步骤编排单轮修复闭环（见 [代码简化闭环](../assets/workflows/code-cleanup.yml) 与 [Bug 排查与修复](../assets/workflows/bug-fix-pstack.yml)）：当 `review`（`isolated`）检出 `has_unresolved: true` 时触发 `remediate` 定向处置——产生修复改动时须经 `recheck`（`isolated`）复核清零；若无改动或仍有残留问题，流程安全停在交付报告交由用户定夺，绝不隐式死循环或由 `shared` 视角单方面绕过独立复核。
 3. **诚实收尾**：最终报告须列出全部步骤的状态、上下文模式、实际命令与版本证据及任何 `has_unresolved` 残留项；即使所有步骤走完，存在未验证缺口或遗留问题时也不得宣称“全量质量通过”。

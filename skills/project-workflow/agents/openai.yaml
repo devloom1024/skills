@@ -1,4 +1,4 @@
 interface:
   display_name: "项目工作流"
-  short_description: "按 YAML 编排串联多个 Skill，支持三值条件路由、独立子会话评审与阶段证据汇总"
-  default_prompt: "使用 $project-workflow，校验并执行指定的项目 workflow YAML，在当前授权范围内按条件与上下文模式调度各 Skill，核对阶段证据并汇总结果。"
+  short_description: "按 YAML 编排串联多个内外部 Skill，支持三值条件路由、独立子会话评审与外部依赖预检安装"
+  default_prompt: "使用 $project-workflow，校验指定的项目 workflow YAML 并结合 skills-lock.json 与内置清单预检外部 Skill 依赖，按授权补齐缺失项后依条件与上下文模式调度各 Skill 并汇总证据。"

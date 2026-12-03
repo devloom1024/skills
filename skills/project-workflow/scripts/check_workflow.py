@@ -3,23 +3,48 @@
 # requires-python = ">=3.10"
 # dependencies = ["PyYAML>=6.0,<7"]
 # ///
-"""Validate workflow YAML without invoking skills or evaluating runtime results.
+"""Validate workflow YAML and skill source catalog without network access.
 
 Uses PyYAML 6 when installed; falls back to a strict Python standard-library parser
-covering the documented workflow v1 YAML subset (and JSON).
+covering the documented workflow and skill catalog v1 YAML subset (and JSON).
 """
 import argparse
 import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlparse
 
 IDENTIFIER = re.compile(r'[a-z][a-z0-9_-]*\Z')
 SKILL_NAME = re.compile(r'[a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)?\Z')
+GITHUB_SHORTHAND = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\Z')
+REF_PATTERN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]*\Z')
+SHELL_UNSAFE = re.compile(r'[\s;&|$`()<>\'\"\\]')
 FIELDS = {'status', 'changed', 'has_findings', 'has_unresolved'}
 STATUSES = {'completed', 'skipped', 'blocked', 'failed'}
 CONTEXTS = {'shared', 'isolated'}
+INSTALL_MODES = {'single', 'all'}
 YAML11_BOOLS = {'yes', 'no', 'y', 'n', 'on', 'off', 'True', 'False', 'TRUE', 'FALSE', 'Yes', 'No', 'ON', 'OFF'}
+BUILTIN_CATALOG_PATH = Path(__file__).resolve().parent.parent / 'assets/skills.yml'
+PROJECT_SKILL_ROOTS = (
+    '.agents/skills',
+    '.claude/skills',
+    '.codex/skills',
+    '.cursor/skills',
+    '.gemini/skills',
+    '.github/skills',
+    '.opencode/skills',
+    '.windsurf/skills',
+)
+GLOBAL_SKILL_ROOTS = (
+    '.agents/skills',
+    '.claude/skills',
+    '.codex/skills',
+    '.cursor/skills',
+    '.gemini/skills',
+    '.gemini/antigravity/skills',
+    '.config/opencode/skills',
+)
 
 
 class InvalidWorkflow(ValueError):
@@ -558,20 +583,367 @@ def load_yaml(source, force_stdlib=False):
         raise InvalidWorkflow(f'YAML: {exc}') from exc
 
 
+def read_yaml_file(path, label='workflow'):
+    with path.open('rb') as stream:
+        raw = stream.read(1024 * 1024 + 1)
+    require(len(raw) <= 1024 * 1024, f'{label}: maximum size is 1 MiB')
+    return load_yaml(raw.decode('utf-8-sig'))
+
+
+def validate_source(source, where):
+    text_value(source, where)
+    require(source == source.strip(), f'{where}: leading or trailing whitespace is not allowed')
+    require(not source.startswith('-'), f'{where}: source must not start with "-"')
+    require(not SHELL_UNSAFE.search(source), f'{where}: shell metacharacters or whitespace are not allowed')
+    if GITHUB_SHORTHAND.fullmatch(source):
+        segments = source.split('/')
+        require(all(seg not in ('.', '..') and '..' not in seg for seg in segments),
+                f'{where}: invalid repository shorthand')
+        return
+    if source.startswith('https://'):
+        parsed = urlparse(source)
+        try:
+            _ = parsed.port
+        except ValueError as exc:
+            raise InvalidWorkflow(f'{where}: invalid URL port') from exc
+        require(parsed.scheme == 'https' and bool(parsed.hostname), f'{where}: invalid https URL')
+        require('@' not in parsed.netloc, f'{where}: embedded credentials in URL are not allowed')
+        require(not parsed.query and not parsed.fragment, f'{where}: query strings and fragments are not allowed')
+        require('//' not in parsed.path, f'{where}: invalid URL path')
+        segments = [seg for seg in parsed.path.split('/') if seg]
+        require(len(segments) >= 2 and all(seg not in ('.', '..') for seg in segments),
+                f'{where}: URL must point to a repository path')
+        return
+    raise InvalidWorkflow(f'{where}: expected owner/repo or https:// repository URL')
+
+
+def validate_ref(ref, source, where):
+    text_value(ref, where)
+    require(ref == ref.strip(), f'{where}: leading or trailing whitespace is not allowed')
+    require(not SHELL_UNSAFE.search(ref), f'{where}: shell metacharacters or whitespace are not allowed')
+    require(bool(REF_PATTERN.fullmatch(ref)) and '..' not in ref and '//' not in ref and not ref.endswith('/'),
+            f'{where}: invalid git ref')
+    require('/tree/' not in source and '/-/tree/' not in source,
+            f'{where}: ref conflicts with tree path already present in source URL')
+
+
+def validate_catalog(data):
+    mapping(data, {'version', 'skills'}, {'version', 'skills'}, 'catalog')
+    require(type(data['version']) is int and data['version'] == 1, 'catalog.version: only integer 1 is supported')
+    require(isinstance(data['skills'], dict), 'catalog.skills: expected mapping')
+    entries = {}
+    for name, entry in data['skills'].items():
+        require(isinstance(name, str) and bool(SKILL_NAME.fullmatch(name)),
+                f'catalog.skills.{name}: expected skill identifier')
+        where = f'catalog.skills.{name}'
+        mapping(entry, {'source', 'skill', 'ref', 'install', 'description'}, {'source'}, where)
+        validate_source(entry['source'], f'{where}.source')
+        if 'skill' in entry:
+            text_value(entry['skill'], f'{where}.skill')
+            require(bool(SKILL_NAME.fullmatch(entry['skill'])), f'{where}.skill: expected skill identifier')
+            upstream_skill = entry['skill']
+        else:
+            upstream_skill = name.split(':', 1)[-1]
+        ref = None
+        if 'ref' in entry:
+            validate_ref(entry['ref'], entry['source'], f'{where}.ref')
+            ref = entry['ref']
+        install_mode = 'single'
+        if 'install' in entry:
+            require(isinstance(entry['install'], str) and entry['install'] in INSTALL_MODES,
+                    f'{where}.install: expected single or all')
+            install_mode = entry['install']
+        description = None
+        if 'description' in entry:
+            text_value(entry['description'], f'{where}.description')
+            description = entry['description']
+        entries[name] = {
+            'source': entry['source'],
+            'skill': upstream_skill,
+            'ref': ref,
+            'install': install_mode,
+            'description': description,
+        }
+    return entries
+
+
+def load_lockfile(lock_path, warnings):
+    entries = {}
+    try:
+        with lock_path.open('rb') as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            warnings.append(f'{lock_path.name}: skipped because file exceeds 1 MiB')
+            return entries
+        data = json.loads(raw.decode('utf-8-sig'))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        warnings.append(f'{lock_path.name}: skipped unreadable lockfile ({exc})')
+        return entries
+    if not isinstance(data, dict) or not isinstance(data.get('skills'), dict):
+        warnings.append(f'{lock_path.name}: skipped lockfile without valid "skills" mapping')
+        return entries
+    for name, info in data['skills'].items():
+        if not isinstance(name, str) or not SKILL_NAME.fullmatch(name) or not isinstance(info, dict):
+            continue
+        source = info.get('source')
+        if not isinstance(source, str):
+            continue
+        try:
+            validate_source(source, f'skills-lock.json.{name}.source')
+        except InvalidWorkflow:
+            warnings.append(f'{lock_path.name}: skipped unsupported source for {name!r}')
+            continue
+        commit = info.get('commit')
+        ref = None
+        if isinstance(commit, str) and commit.strip():
+            try:
+                validate_ref(commit, source, f'skills-lock.json.{name}.commit')
+                ref = commit
+            except InvalidWorkflow:
+                ref = None
+        entries[name] = {
+            'source': source,
+            'skill': name.split(':', 1)[-1],
+            'ref': ref,
+            'install': 'single',
+        }
+    return entries
+
+
+def build_install_plan(name, source, skill, ref, from_kind, install_mode='single'):
+    target = source
+    note = None
+    if ref:
+        if GITHUB_SHORTHAND.fullmatch(source):
+            target = f'https://github.com/{source}/tree/{ref}'
+        else:
+            parsed = urlparse(source)
+            segments = [seg for seg in parsed.path.split('/') if seg]
+            if parsed.hostname == 'github.com' and len(segments) == 2:
+                repo = segments[1][:-4] if segments[1].endswith('.git') else segments[1]
+                target = f'https://github.com/{segments[0]}/{repo}/tree/{ref}'
+            else:
+                note = 'Non-GitHub URL with ref: verify ref pinning or specify the host tree URL directly in source.'
+    skill_arg = '*' if install_mode == 'all' else skill
+    plan = {
+        'name': name,
+        'from': from_kind,
+        'source': source,
+        'skill': skill,
+        'ref': ref,
+        'install_mode': install_mode,
+        'install_project': ['npx', '--yes', 'skills', 'add', target, '--skill', skill_arg, '-y'],
+        'install_global': ['npx', '--yes', 'skills', 'add', target, '--skill', skill_arg, '--global', '-y'],
+    }
+    if from_kind == 'lockfile':
+        plan['lockfile_restore'] = ['npx', '--yes', 'skills', 'install']
+    if note:
+        plan['note'] = note
+    return plan
+
+
+def _candidate_skill_files(root, name):
+    if ':' in name:
+        plugin, short = name.split(':', 1)
+        return [
+            root / plugin / short / 'SKILL.md',
+            root / name / 'SKILL.md',
+            root / short / 'SKILL.md',
+        ]
+    return [root / name / 'SKILL.md']
+
+
+def _display_path(path, base, home=None):
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(base).as_posix()
+    except ValueError:
+        pass
+    if home is not None:
+        try:
+            return '~/' + resolved.relative_to(home).as_posix()
+        except ValueError:
+            pass
+    return resolved.as_posix()
+
+
+def find_installed_skill(name, project_root, global_roots, home=None):
+    for rel_root in PROJECT_SKILL_ROOTS:
+        base = project_root / rel_root
+        if not base.is_dir():
+            continue
+        for candidate in _candidate_skill_files(base, name):
+            if candidate.is_file():
+                return 'project', _display_path(candidate, project_root)
+    for g_root in global_roots:
+        if not g_root.is_dir():
+            continue
+        for candidate in _candidate_skill_files(g_root, name):
+            if candidate.is_file():
+                return 'global', _display_path(candidate, project_root, home=home)
+    return None
+
+
+def _dedupe_commands(plans, key):
+    seen = set()
+    commands = []
+    for plan in plans:
+        cmd = plan[key]
+        sig = tuple(cmd)
+        if sig not in seen:
+            seen.add(sig)
+            commands.append(cmd)
+    return commands
+
+
+def resolve_workflow_skills(
+    workflow_path,
+    skill_names,
+    project_root=None,
+    catalog_path=None,
+    global_dirs=None,
+    include_global=True,
+    use_catalog=True,
+):
+    if project_root is not None:
+        root = project_root.resolve()
+    else:
+        wf = workflow_path.resolve()
+        if wf.parent.name == 'workflows' and wf.parent.parent.name == '.agents':
+            root = wf.parent.parent.parent
+        else:
+            root = Path.cwd().resolve()
+
+    warnings = []
+    lock_file = root / 'skills-lock.json'
+    lock_entries = load_lockfile(lock_file, warnings) if lock_file.is_file() else {}
+
+    if catalog_path is not None:
+        cat_file = catalog_path.resolve()
+        cat_entries = validate_catalog(read_yaml_file(cat_file, 'catalog'))
+    elif use_catalog and BUILTIN_CATALOG_PATH.is_file():
+        cat_file = BUILTIN_CATALOG_PATH
+        cat_entries = validate_catalog(read_yaml_file(cat_file, 'catalog'))
+    else:
+        cat_file = None
+        cat_entries = {}
+
+    home = Path.home().resolve()
+    if global_dirs is not None:
+        g_roots = [Path(item).expanduser().resolve() for item in global_dirs]
+    elif include_global:
+        g_roots = [home / rel for rel in GLOBAL_SKILL_ROOTS]
+    else:
+        g_roots = []
+
+    available = []
+    missing_installable = []
+    missing_unknown = []
+    used_catalog = False
+    for name in skill_names:
+        hit = find_installed_skill(name, root, g_roots, home=home)
+        if hit is not None:
+            scope, found_path = hit
+            available.append({'name': name, 'scope': scope, 'path': found_path})
+            continue
+        if name in lock_entries:
+            entry = lock_entries[name]
+            missing_installable.append(
+                build_install_plan(name, entry['source'], entry['skill'], entry['ref'], 'lockfile', entry['install'])
+            )
+            continue
+        if name in cat_entries:
+            used_catalog = True
+            entry = cat_entries[name]
+            missing_installable.append(
+                build_install_plan(name, entry['source'], entry['skill'], entry['ref'], 'catalog', entry['install'])
+            )
+            continue
+        missing_unknown.append(name)
+
+    all_from_lockfile = bool(missing_installable) and all(item['from'] == 'lockfile' for item in missing_installable)
+    return {
+        'project_root': root.as_posix(),
+        'lockfile': _display_path(lock_file, root) if lock_file.is_file() else None,
+        'catalog': _display_path(cat_file, root, home=home) if (cat_file and (used_catalog or catalog_path is not None)) else None,
+        'available': available,
+        'missing_installable': missing_installable,
+        'missing_unknown': missing_unknown,
+        'lockfile_restore_command': ['npx', '--yes', 'skills', 'install'] if all_from_lockfile else None,
+        'commands_project': _dedupe_commands(missing_installable, 'install_project'),
+        'commands_global': _dedupe_commands(missing_installable, 'install_global'),
+        'warnings': warnings,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('workflow', type=Path)
+    parser.add_argument('workflow', nargs='?', type=Path, help='Workflow YAML file to validate')
+    parser.add_argument('--check-catalog', type=Path, metavar='FILE',
+                        help='Validate a standalone skill source catalog YAML file (e.g. assets/skills.yml)')
+    parser.add_argument('--resolve', action='store_true',
+                        help='Read-only scan for installed skills and resolve missing sources from skills-lock.json or built-in assets/skills.yml')
+    parser.add_argument('--project-root', type=Path, help='Override inferred project root for --resolve')
+    parser.add_argument('--catalog', type=Path, help='Override built-in assets/skills.yml source catalog for --resolve')
+    parser.add_argument('--no-catalog', action='store_true',
+                        help='Skip built-in assets/skills.yml fallback during --resolve (check local and skills-lock.json only)')
+    parser.add_argument('--global-dir', action='append', dest='global_dirs',
+                        help='Override global skill directory to scan during --resolve (repeatable)')
+    parser.add_argument('--no-global', action='store_true', help='Skip scanning user global skill directories during --resolve')
     parser.add_argument('--json', action='store_true', help='Print one JSON result')
     args = parser.parse_args()
+
+    if bool(args.workflow) == bool(args.check_catalog):
+        parser.error('provide either a workflow file or --check-catalog FILE (not both)')
+
+    if args.check_catalog:
+        result = {
+            'valid': False,
+            'catalog': str(args.check_catalog),
+            'skills': [],
+            'entries': {},
+            'errors': [],
+        }
+        code = 0
+        try:
+            entries = validate_catalog(read_yaml_file(args.check_catalog, 'catalog'))
+            result['entries'] = entries
+            result['skills'] = list(entries)
+            result['valid'] = True
+        except (ValueError, RecursionError) as exc:
+            result['errors'].append(str(exc))
+            code = 1
+        except (OSError, RuntimeError) as exc:
+            result['errors'].append(str(exc))
+            code = 2
+        if args.json:
+            print(json.dumps(result, ensure_ascii=True))
+        elif result['valid']:
+            print(f"Valid skill catalog: {len(result['skills'])} skill(s) registered.")
+        else:
+            print('\n'.join(result['errors']))
+        return code
+
     result = {'valid': False, 'steps': [], 'skills': [], 'errors': []}
     code = 0
     try:
-        with args.workflow.open('rb') as stream:
-            raw = stream.read(1024 * 1024 + 1)
-        require(len(raw) <= 1024 * 1024, 'workflow: maximum size is 1 MiB')
-        data = load_yaml(raw.decode('utf-8-sig'))
+        data = read_yaml_file(args.workflow, 'workflow')
         result['steps'], result['skills'] = validate(data)
         result['valid'] = True
+        if args.resolve:
+            resolution = resolve_workflow_skills(
+                args.workflow,
+                result['skills'],
+                project_root=args.project_root,
+                catalog_path=args.catalog,
+                global_dirs=args.global_dirs,
+                include_global=not args.no_global,
+                use_catalog=not args.no_catalog,
+            )
+            result['resolution'] = resolution
+            result['ready'] = not resolution['missing_installable'] and not resolution['missing_unknown']
+            if not result['ready']:
+                code = 3
     except (ValueError, RecursionError) as exc:
         result['errors'].append(str(exc))
         code = 1
@@ -580,6 +952,23 @@ def main():
         code = 2
     if args.json:
         print(json.dumps(result, ensure_ascii=True))
+    elif result['valid'] and args.resolve:
+        res = result['resolution']
+        if result['ready']:
+            print(f"Valid workflow: {len(result['steps'])} steps; all {len(res['available'])} skill(s) available.")
+        else:
+            lines = [
+                f"Valid workflow ({len(result['steps'])} steps), but missing skill(s): "
+                f"{len(res['available'])} available, "
+                f"{len(res['missing_installable'])} installable, "
+                f"{len(res['missing_unknown'])} unknown."
+            ]
+            for item in res['missing_installable']:
+                mode = ' [all]' if item['install_mode'] == 'all' else ''
+                lines.append(f"  - [installable via {item['from']}] {item['name']} <- {item['source']}{mode}")
+            for name in res['missing_unknown']:
+                lines.append(f"  - [unknown source] {name}")
+            print('\n'.join(lines))
     elif result['valid']:
         print(f"Valid workflow: {len(result['steps'])} steps; structure only, skills and runtime evidence not checked.")
     else:

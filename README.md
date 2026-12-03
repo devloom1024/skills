@@ -9,7 +9,7 @@
 | Skill | 介绍 |
 | --- | --- |
 | [project-docs](skills/project-docs/SKILL.md) | 定义项目文档目录协议、五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
-| [project-workflow](skills/project-workflow/SKILL.md) | 按 YAML 工作流串联多个内外部 Skill，支持三值条件路由、独立子会话评审与有界修复闭环（内置 3 条纯本仓流：`code-cleanup`、`pr-delivery`、`incident-to-standards`，以及 2 条联动 `pstack` 研发流：`bug-fix-pstack`、`feature-dev-pstack`）。 |
+| [project-workflow](skills/project-workflow/SKILL.md) | 按 YAML 工作流串联多个内外部 Skill，支持三值条件路由、独立子会话评审、有界修复闭环，以及结合 `skills-lock.json` 与内置来源清单的外部 Skill 预检与授权安装（内置 3 条纯本仓流与 2 条联动 `pstack` 研发流）。 |
 
 ### 文档内容域（按研发阶段与单一真相源分工）
 

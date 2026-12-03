@@ -1,0 +1,67 @@
+version: 1
+skills:
+  # Devloom 项目治理、文档内容域与代码质量 Skill
+  project-docs:
+    source: devloom1024/skills
+    description: 项目文档协议、AGENTS.md 治理与 check_docs.py 体检
+  project-workflow:
+    source: devloom1024/skills
+    description: Agent 驱动的 YAML 工作流编排与依赖预检
+  system-design:
+    source: devloom1024/skills
+    description: 实现前目标设计、正式契约草案与实现后归档交接
+  system-reference:
+    source: devloom1024/skills
+    description: 已实现系统架构、子系统语义与模块现状参考
+  engineering-standards:
+    source: devloom1024/skills
+    description: 可检验工程规范、防错模式与 AGENTS 规则摘要
+  project-guides:
+    source: devloom1024/skills
+    description: 贡献者开发、测试、专题教程与用户操作指南
+  incident-postmortem:
+    source: devloom1024/skills
+    description: 证据驱动的事故时间线、根因与防复发复盘
+  code-simplification:
+    source: devloom1024/skills
+    description: 保义务代码简化评估、实施与验证
+  code-review:
+    source: devloom1024/skills
+    description: 默认只读的快照代码评审
+
+  # pstack 外部专项 Skill（用于 bug-fix-pstack / feature-dev-pstack 及可选增强适配器）
+  how:
+    source: backnotprop/pstack
+    description: pstack 只读代码运行流与调用链追踪
+  why:
+    source: backnotprop/pstack
+    description: pstack 提交历史与设计背景考古
+  tdd:
+    source: backnotprop/pstack
+    description: pstack 测试驱动复现与最小根因修复
+  architect:
+    source: backnotprop/pstack
+    description: pstack 跨边界类型、接口定形与功能实现
+  blast-radius:
+    source: backnotprop/pstack
+    description: pstack 改动爆炸半径实跑验证
+  arena:
+    source: backnotprop/pstack
+    description: pstack 多方案并跑竞比
+  create-verification-skill:
+    source: backnotprop/pstack
+    description: pstack 生成项目专属应用运行验证 Skill
+  correct:
+    source: backnotprop/pstack
+    description: pstack 将规范升级为自动化 lint/CI 门禁
+  interrogate:
+    source: backnotprop/pstack
+    description: pstack 高危变更对抗评审
+  unslop:
+    source: backnotprop/pstack
+    description: pstack 文档与改动去套话清理
+
+  # 可选外部决策记录 Skill
+  write-notes-like-deepseek:
+    source: czm15053/write-notes-like-deepseek
+    description: 可选外部决策记录（Agent Notes）Skill
