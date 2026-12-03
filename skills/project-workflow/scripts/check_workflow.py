@@ -23,6 +23,8 @@ SHELL_UNSAFE = re.compile(r'[\s;&|$`()<>\'\"\\]')
 FIELDS = {'status', 'changed', 'has_findings', 'has_unresolved'}
 STATUSES = {'completed', 'skipped', 'blocked', 'failed'}
 CONTEXTS = {'shared', 'isolated'}
+CONFIRM_MODES = {'before', 'after'}
+MAX_LOOP_ITERATIONS = 5
 INSTALL_MODES = {'single', 'all'}
 YAML11_BOOLS = {'yes', 'no', 'y', 'n', 'on', 'off', 'True', 'False', 'TRUE', 'FALSE', 'Yes', 'No', 'ON', 'OFF'}
 BUILTIN_CATALOG_PATH = Path(__file__).resolve().parent.parent / 'assets/skills.yml'
@@ -71,21 +73,21 @@ def nonempty_list(value, where):
     require(isinstance(value, list) and bool(value), f'{where}: expected non-empty list')
 
 
-def condition(value, previous, where, depth=0):
+def condition(value, allowed_steps, where, depth=0, scope_msg='must reference an earlier step'):
     require(depth < 8, f'{where}: maximum condition nesting is 8')
     require(isinstance(value, dict), f'{where}: expected condition mapping')
     if set(value) in ({'all'}, {'any'}):
         operator = next(iter(value))
         nonempty_list(value[operator], f'{where}.{operator}')
         for index, child in enumerate(value[operator]):
-            condition(child, previous, f'{where}.{operator}[{index}]', depth + 1)
+            condition(child, allowed_steps, f'{where}.{operator}[{index}]', depth + 1, scope_msg=scope_msg)
         return
     if set(value) == {'not'}:
-        condition(value['not'], previous, f'{where}.not', depth + 1)
+        condition(value['not'], allowed_steps, f'{where}.not', depth + 1, scope_msg=scope_msg)
         return
     mapping(value, {'step', 'field', 'equals'}, {'step', 'field', 'equals'}, where)
     text_value(value['step'], f'{where}.step')
-    require(value['step'] in previous, f'{where}.step: must reference an earlier step')
+    require(value['step'] in allowed_steps, f'{where}.step: {scope_msg}')
     field = value['field']
     require(isinstance(field, str) and field in FIELDS, f'{where}.field: unsupported result field')
     expected = value['equals']
@@ -93,6 +95,84 @@ def condition(value, previous, where, depth=0):
         require(isinstance(expected, str) and expected in STATUSES, f'{where}.equals: unsupported status')
     else:
         require(type(expected) is bool, f'{where}.equals: expected literal true or false')
+
+
+def _validate_skills(skills, where, skill_names):
+    nonempty_list(skills, where)
+    for skill_index, skill in enumerate(skills):
+        location = f'{where}[{skill_index}]'
+        mapping(skill, {'name', 'instruction'}, {'name', 'instruction'}, location)
+        text_value(skill['name'], f'{location}.name')
+        require(bool(SKILL_NAME.fullmatch(skill['name'])), f'{location}.name: expected skill identifier, not path')
+        text_value(skill['instruction'], f'{location}.instruction')
+        if skill['name'] not in skill_names:
+            skill_names.append(skill['name'])
+
+
+def _validate_step(step, where, previous, skill_names, allow_loop=True, forbidden_ids=None, outer_step_ids=None):
+    allowed = {'id', 'name', 'context', 'when', 'confirm', 'confirm_prompt', 'skills'}
+    if allow_loop:
+        allowed.add('loop')
+    mapping(step, allowed, {'id'}, where)
+    text_value(step['id'], f'{where}.id')
+    require(bool(IDENTIFIER.fullmatch(step['id'])), f'{where}.id: use lowercase identifier')
+    require(step['id'] not in previous, f'{where}.id: duplicate step id')
+    if forbidden_ids is not None:
+        require(step['id'] not in forbidden_ids, f'{where}.id: inner loop step id conflicts with outer step id')
+    if 'name' in step:
+        text_value(step['name'], f'{where}.name')
+    if 'when' in step:
+        condition(step['when'], previous, f'{where}.when')
+    if 'confirm' in step:
+        require(isinstance(step['confirm'], str) and step['confirm'] in CONFIRM_MODES,
+                f'{where}.confirm: expected before or after')
+    if 'confirm_prompt' in step:
+        require('confirm' in step, f'{where}.confirm_prompt: requires confirm field')
+        text_value(step['confirm_prompt'], f'{where}.confirm_prompt')
+
+    has_skills = 'skills' in step
+    has_loop = 'loop' in step
+    if allow_loop:
+        require(has_skills != has_loop, f'{where}: specify exactly one of skills or loop')
+    else:
+        require(has_skills, f'{where}: missing fields [\'skills\']')
+
+    if has_skills:
+        if 'context' in step:
+            require(isinstance(step['context'], str) and step['context'] in CONTEXTS,
+                    f'{where}.context: expected shared or isolated')
+        _validate_skills(step['skills'], f'{where}.skills', skill_names)
+        return
+
+    require('context' not in step,
+            f'{where}.context: loop step cannot set context; declare context on inner steps instead')
+    loop = step['loop']
+    loop_where = f'{where}.loop'
+    mapping(loop, {'max_iterations', 'until', 'steps'}, {'max_iterations', 'until', 'steps'}, loop_where)
+    max_iter = loop['max_iterations']
+    require(
+        type(max_iter) is int and 1 <= max_iter <= MAX_LOOP_ITERATIONS,
+        f'{loop_where}.max_iterations: expected integer between 1 and {MAX_LOOP_ITERATIONS}',
+    )
+    nonempty_list(loop['steps'], f'{loop_where}.steps')
+    inner_previous = []
+    inner_forbidden = set(outer_step_ids or ()) | set(previous) | {step['id']}
+    for sub_index, sub_step in enumerate(loop['steps']):
+        _validate_step(
+            sub_step,
+            f'{loop_where}.steps[{sub_index}]',
+            inner_previous,
+            skill_names,
+            allow_loop=False,
+            forbidden_ids=inner_forbidden,
+        )
+        inner_previous.append(sub_step['id'])
+    condition(
+        loop['until'],
+        inner_previous,
+        f'{loop_where}.until',
+        scope_msg='must reference a step defined in this loop',
+    )
 
 
 def validate(data):
@@ -103,29 +183,21 @@ def validate(data):
     if 'description' in data:
         text_value(data['description'], 'description')
     nonempty_list(data['steps'], 'steps')
+    all_outer_ids = {
+        step['id']
+        for step in data['steps']
+        if isinstance(step, dict) and isinstance(step.get('id'), str)
+    }
     previous, skill_names = [], []
     for index, step in enumerate(data['steps']):
-        where = f'steps[{index}]'
-        mapping(step, {'id', 'name', 'context', 'when', 'skills'}, {'id', 'skills'}, where)
-        text_value(step['id'], f'{where}.id')
-        require(bool(IDENTIFIER.fullmatch(step['id'])), f'{where}.id: use lowercase identifier')
-        require(step['id'] not in previous, f'{where}.id: duplicate step id')
-        if 'name' in step:
-            text_value(step['name'], f'{where}.name')
-        if 'context' in step:
-            require(isinstance(step['context'], str) and step['context'] in CONTEXTS,
-                    f'{where}.context: expected shared or isolated')
-        if 'when' in step:
-            condition(step['when'], previous, f'{where}.when')
-        nonempty_list(step['skills'], f'{where}.skills')
-        for skill_index, skill in enumerate(step['skills']):
-            location = f'{where}.skills[{skill_index}]'
-            mapping(skill, {'name', 'instruction'}, {'name', 'instruction'}, location)
-            text_value(skill['name'], f'{location}.name')
-            require(bool(SKILL_NAME.fullmatch(skill['name'])), f'{location}.name: expected skill identifier, not path')
-            text_value(skill['instruction'], f'{location}.instruction')
-            if skill['name'] not in skill_names:
-                skill_names.append(skill['name'])
+        _validate_step(
+            step,
+            f'steps[{index}]',
+            previous,
+            skill_names,
+            allow_loop=True,
+            outer_step_ids=all_outer_ids,
+        )
         previous.append(step['id'])
     return previous, skill_names
 

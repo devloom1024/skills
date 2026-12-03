@@ -1,6 +1,6 @@
 version: 1
 name: code-cleanup
-description: 纯本仓代码质量闭环：执行保义务代码简化、独立上下文只读评审与单轮有界修复复核（仅依赖 code-simplification 与 code-review）。
+description: 纯本仓代码质量闭环：执行保义务代码简化，并进入有界“独立评审 ↔ 有界修正”循环直至清零或达上限（仅依赖 code-simplification 与 code-review）。
 
 steps:
   - id: simplify
@@ -12,41 +12,37 @@ steps:
           仅在本次请求已明确授权修改时实施高价值保义务简化，并运行适用验证。
           交付候选或实际改动清单、保留义务、验证结果与未覆盖边界。
 
-  - id: review
-    name: 独立评审简化改动
-    context: isolated
+  - id: review_and_fix
+    name: 独立评审与有界修复循环
     when:
       step: simplify
       field: changed
       equals: true
-    skills:
-      - name: code-review
-        instruction: |
-          在独立视角下只读评审 simplify 阶段产生的实际改动，与用户原有未提交修改区分开。
-          重点核查行为回归、权限与生命周期边界、项目规范符合性及验证有效性。
-          如实报告已证实缺陷、规范不符合与验证缺口。
+    loop:
+      max_iterations: 3
+      until:
+        step: review
+        field: has_unresolved
+        equals: false
+      steps:
+        - id: review
+          name: 独立评审当前净改动
+          context: isolated
+          skills:
+            - name: code-review
+              instruction: |
+                在独立视角下只读评审本轮产生的实际净改动，与用户原有未提交修改区分开。
+                重点核查行为回归、权限与生命周期边界、项目规范符合性及验证有效性。
+                如实报告已证实缺陷、规范不符合与验证缺口。
 
-  - id: remediate
-    name: 有界修正或回退
-    when:
-      all:
-        - {step: review, field: status, equals: completed}
-        - {step: review, field: has_unresolved, equals: true}
-    skills:
-      - name: code-simplification
-        instruction: |
-          针对 review 阶段指出的未解决缺陷或规范违反，在当前已获授权的修改范围内完成最小修正或回退有损简化，并补充验证。
-          若当前任务无相应修改授权或问题需要用户做行为取舍，保持现状不越权修改并保留 has_unresolved=true。
-
-  - id: recheck
-    name: 独立复核最终改动
-    context: isolated
-    when:
-      step: remediate
-      field: changed
-      equals: true
-    skills:
-      - name: code-review
-        instruction: |
-          只读复核本轮最终净改动（含 simplify 与 remediate），确认先前发现的缺陷已消除且未引入新回归。
-          输出最终结论、剩余未解决项与验证证据。
+        - id: remediate
+          name: 有界修正或回退
+          when:
+            all:
+              - {step: review, field: status, equals: completed}
+              - {step: review, field: has_unresolved, equals: true}
+          skills:
+            - name: code-simplification
+              instruction: |
+                针对 review 阶段指出的未解决缺陷或规范违反，在当前已获授权的修改范围内完成最小修正或回退有损简化，并补充验证。
+                若当前任务无相应修改授权或问题需要用户做行为取舍，保持现状不越权修改并保留 has_unresolved=true。

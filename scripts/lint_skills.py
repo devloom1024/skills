@@ -412,7 +412,7 @@ def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
     expected_workflows = {
         "code-cleanup.yml": (
-            ["simplify", "review", "remediate", "recheck"],
+            ["simplify", "review_and_fix"],
             ["code-simplification", "code-review"],
             False,
         ),
@@ -427,12 +427,12 @@ def test_check_workflow(errors: list[str]) -> None:
             False,
         ),
         "bug-fix-pstack.yml": (
-            ["investigate", "reproduce_and_fix", "review_and_blast", "remediate", "recheck", "sync_docs"],
+            ["investigate", "reproduce_and_fix", "review_and_fix", "sync_docs"],
             ["how", "why", "tdd", "blast-radius", "code-review", "system-reference", "project-docs"],
             True,
         ),
         "feature-dev-pstack.yml": (
-            ["explore_and_design", "architect_and_implement", "review_and_blast", "remediate", "recheck", "deliver_docs"],
+            ["explore_and_design", "architect_and_implement", "review_and_fix", "deliver_docs"],
             ["how", "system-design", "architect", "blast-radius", "code-review", "system-reference", "project-docs"],
             True,
         ),
@@ -523,6 +523,36 @@ steps:
       col1\tcol2
 ...
 """,
+        "confirm_and_loop": """
+version: 1
+name: confirm-loop-demo
+steps:
+  - id: draft
+    confirm: after
+    confirm_prompt: Confirm design before coding.
+    skills:
+      - name: system-design
+        instruction: Draft design.
+  - id: fix_loop
+    confirm: before
+    loop:
+      max_iterations: 3
+      until:
+        step: review
+        field: has_unresolved
+        equals: false
+      steps:
+        - id: review
+          context: isolated
+          skills:
+            - name: code-review
+              instruction: Review diff.
+        - id: fix
+          when: {step: review, field: has_unresolved, equals: true}
+          skills:
+            - name: code-simplification
+              instruction: Fix findings.
+""",
         "pretty_json": json.dumps(
             {
                 "version": 1,
@@ -567,6 +597,17 @@ steps:
         ("multi doc after block", "version: 1\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: |\n          ok\n---\nversion: 1\n"),
         ("trailing after quote", "version: 1\nname: \"a\" trailing\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n"),
         ("two flows on one line", "{version: 1} {name: a}\n"),
+        ("invalid confirm value", "version: 1\nname: a\nsteps:\n  - id: s1\n    confirm: always\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("confirm_prompt without confirm", "version: 1\nname: a\nsteps:\n  - id: s1\n    confirm_prompt: Continue?\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("step with both skills and loop", "version: 1\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("step with neither skills nor loop", "version: 1\nname: a\nsteps:\n  - id: s1\n"),
+        ("loop step setting context", "version: 1\nname: a\nsteps:\n  - id: s1\n    context: isolated\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("nested loop rejected", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: inner, field: status, equals: completed}\n      steps:\n        - id: inner\n          loop:\n            max_iterations: 2\n            until: {step: leaf, field: status, equals: completed}\n            steps:\n              - id: leaf\n                skills:\n                  - name: x\n                    instruction: y\n"),
+        ("loop max_iterations too high", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 6\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("loop max_iterations bool rejected", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: true\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("loop until referencing outer step", "version: 1\nname: a\nsteps:\n  - id: prep\n    skills:\n      - name: x\n        instruction: y\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: prep, field: status, equals: completed}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("loop inner id collides with outer step", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: done, field: status, equals: completed}\n      steps:\n        - id: done\n          skills:\n            - name: x\n              instruction: y\n  - id: done\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("loop inner forward ref", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r2, field: status, equals: completed}\n      steps:\n        - id: r1\n          when: {step: r2, field: changed, equals: true}\n          skills:\n            - name: x\n              instruction: y\n        - id: r2\n          skills:\n            - name: x\n              instruction: y\n"),
     ]
     for label, bad_yaml in invalid_cases:
         try:

@@ -12,30 +12,54 @@
 | 根 | `name` | 必需，`[a-z][a-z0-9_-]*` 标识符 |
 | 根 | `description` | 可选，非空文本说明 |
 | 根 | `steps` | 必需，非空有序步骤列表 |
-| `step` | `id` | 必需，符合 `name` 规则且全流程唯一 |
+| `step` | `id` | 必需，符合 `name` 规则且全流程唯一（循环子步 `id` 在循环内唯一且不得与外层步骤重名） |
 | `step` | `name` | 可选，非空显示名称（支持中文） |
-| `step` | `context` | 可选，枚举 `shared`（默认）或 `isolated`（优先使用独立子会话执行） |
+| `step` | `context` | 可选，枚举 `shared`（默认）或 `isolated`（仅允许用于普通技能步；循环步由内部子步各自声明） |
 | `step` | `when` | 可选，省略表示到达该步时无条件执行 |
-| `step` | `skills` | 必需，非空有序 Skill 列表 |
+| `step` | `confirm` | 可选，人工确认门禁，枚举 `before`（执行前确认）或 `after`（产出后确认） |
+| `step` | `confirm_prompt` | 可选，非空人工确认提示文本（仅当同步声明了 `confirm` 时允许） |
+| `step` | `skills` | 与 `loop` 二选一互斥；普通技能步必需，非空有序 Skill 列表 |
+| `step` | `loop` | 与 `skills` 二选一互斥；仅顶层步骤允许（禁止嵌套循环），结构化有界循环块 |
+| `loop` | `max_iterations` | 必需，整数 `1`～`5`（不接受布尔值或超出上限） |
+| `loop` | `until` | 必需，三值条件表达式，仅允许引用本 `loop.steps` 内定义的子步 `id` |
+| `loop` | `steps` | 必需，非空有序普通技能步列表（子步 `when` 仅引用本循环内更早的子步） |
 | `skills` 项 | `name` | 必需，环境可用 Skill 标识符（小写字母/数字/连字符，允许单层 `plugin:skill` 命名空间，禁止写文件路径） |
 | `skills` 项 | `instruction` | 必需，非空阶段任务说明（推荐多行字面量块 `\|`） |
 
 只接受上表列出的字段，未知或拼写错误字段在执行前报错拦截。不在 YAML 中扩展 Shell 命令字段；具体检查命令由对应 Skill 结合目标项目配置在当前授权内决定。
 
-同一 step 内顺序调用多个 Skill 的最小示例：
+带人工确认门禁与结构化有界循环的最小示例：
 
 ```yaml
 version: 1
-name: review-code-and-docs
+name: design-and-review-loop
 steps:
-  - id: inspect
-    name: 代码与文档联合检查
-    context: isolated
+  - id: design
+    name: 前置设计
+    confirm: after
+    confirm_prompt: 请确认设计方案与契约边界后再进入评审修复。
     skills:
-      - name: code-review
-        instruction: 只读评审本次指定改动，交付发现与验证边界。
-      - name: project-docs
-        instruction: 基于改动与评审结论只读核对受影响的文档所有者，不修改文件。
+      - name: system-design
+        instruction: 起草目标设计与验收条件。
+  - id: review_and_fix
+    name: 评审与有界修复循环
+    loop:
+      max_iterations: 3
+      until:
+        step: review
+        field: has_unresolved
+        equals: false
+      steps:
+        - id: review
+          context: isolated
+          skills:
+            - name: code-review
+              instruction: 独立只读评审本轮净改动。
+        - id: remediate
+          when: {step: review, field: has_unresolved, equals: true}
+          skills:
+            - name: code-simplification
+              instruction: 定向修复评审指出的未决问题。
 ```
 
 ## 条件表达式与三值逻辑

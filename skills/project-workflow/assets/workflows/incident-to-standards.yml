@@ -1,10 +1,12 @@
 version: 1
 name: incident-to-standards
-description: 纯本仓事故复盘进化闭环：先完成证据驱动事故复盘，再将长期防错沉淀为工程规范与 AGENTS 摘要，最后执行文档体检（仅依赖 incident-postmortem、engineering-standards 与 project-docs）。
+description: 纯本仓事故复盘进化闭环：先完成证据驱动事故复盘并经人工确认，再将长期防错沉淀为工程规范与 AGENTS 摘要，最后执行文档体检（仅依赖 incident-postmortem、engineering-standards 与 project-docs）。
 
 steps:
   - id: postmortem
     name: 事故证据复盘
+    confirm: after
+    confirm_prompt: 请确认事故时间线、根本原因定性与待沉淀的防复发措施；确认后继续写入长期工程规范与 AGENTS 摘要。
     skills:
       - name: incident-postmortem
         instruction: |
