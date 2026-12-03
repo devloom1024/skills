@@ -1,12 +1,18 @@
-version: 1
+version: 2
 name: incident-to-standards
-description: 纯本仓事故复盘进化闭环：先完成证据驱动事故复盘并经人工确认，再将长期防错沉淀为工程规范与 AGENTS 摘要，最后执行文档体检（仅依赖 incident-postmortem、engineering-standards 与 project-docs）。
+description: 纯本仓事故复盘进化剧本：先完成无责证据驱动事故复盘并经人工确认，再将长期防错沉淀为工程规范与 AGENTS 摘要，最后执行文档体检（零外部依赖）。
 
 steps:
   - id: postmortem
     name: 事故证据复盘
+    goal: 基于可核实证据撰写无责事故复盘，明确根因、漏检点与可验证防复发措施。
     confirm: after
     confirm_prompt: 请确认事故时间线、根本原因定性与待沉淀的防复发措施；确认后继续写入长期工程规范与 AGENTS 摘要。
+    outputs:
+      - docs/postmortem/ 下的无责事故复盘文档（只读请求下输出复盘草稿）
+    done_criteria:
+      - 实读 incident-postmortem 及模板，严格区分已证实事实、推测与未知项，不归咎个人
+      - 关键证据缺失且阻塞后续防错提炼时保留 has_unresolved=true
     skills:
       - name: incident-postmortem
         instruction: |
@@ -15,22 +21,33 @@ steps:
 
   - id: codify
     name: 沉淀防错规范与常驻摘要
+    goal: 将复盘暴露的系统性防错要求沉淀为可检验的工程规范、防错模式与 AGENTS.md 摘要。
     when:
       all:
         - {step: postmortem, field: status, equals: completed}
         - {step: postmortem, field: has_unresolved, equals: false}
+    outputs:
+      - docs/standards/（含 defensive-patterns/）新增或修订条款及对应正反例代码
+      - 同步精简后的根/子树 AGENTS.md 高频硬约束摘要（若适用）
+    done_criteria:
+      - 实读 engineering-standards 及 standards-guide.md，采用统一分级标签 + 铁律 + 最小正反例代码，优先落入工具链而非纯人工规范
     skills:
       - name: engineering-standards
         instruction: |
-          将复盘暴露的系统性防错要求沉淀为 docs/standards/（含 defensive-patterns/）可检验条款，明确力度词、判据、例外与自动检查入口，并同步精简摘要至根或子树 AGENTS.md。
+          将复盘暴露的系统性防错要求沉淀为 docs/standards/（含 defensive-patterns/）可检验条款，明确分级标签、判据、例外与自动检查入口，并同步精简摘要至根或子树 AGENTS.md。
           只读请求下仅列出待新增条款不改文件；若本次事故无需新增长期规范则明确说明无改动。
 
   - id: audit_docs
     name: 导航与常驻预算体检
+    goal: 核验复盘文档、规范条目与 AGENTS.md 之间的双向链接可达性与常驻预算。
     when:
       all:
         - {step: codify, field: status, equals: completed}
         - {step: codify, field: changed, equals: true}
+    outputs:
+      - check_docs.py 运行报告、链接可达性与预算核查结论
+    done_criteria:
+      - 复盘、防错规范与 AGENTS.md 双向链接可达且不突破常驻预算；已接入 check_docs.py 时退出码为 0
     skills:
       - name: project-docs
         instruction: |

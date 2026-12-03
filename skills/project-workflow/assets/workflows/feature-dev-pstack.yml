@@ -1,14 +1,21 @@
 # Optional pstack integration workflow: requires external pstack skills (how, architect, blast-radius)
 # alongside local Devloom skills (system-design, code-review, system-reference, project-docs).
-version: 1
+version: 2
 name: feature-dev-pstack
-description: 联动 pstack 的新功能完整开发闭环：现状摸底与前置设计、方案人工确认、代码级定形与实现、独立爆炸半径与评审有界修复循环，以及现状文档同步与设计归档（需额外安装 pstack 的 how、architect、blast-radius）。
+description: 联动 pstack 的新功能完整开发剧本：现状摸底与前置设计、方案人工确认、代码级定形与实现、独立爆炸半径与评审有界修复循环，以及现状文档同步与设计归档（需额外安装 pstack 的 how、architect、blast-radius）。
 
 steps:
   - id: explore_and_design
     name: 现状摸底与前置方案设计
+    goal: 摸清目标子系统现有架构与约束，起草可拍板的 docs/design/ 目标方案与正式契约草案。
     confirm: after
     confirm_prompt: 请确认 docs/design/ 目标设计方案、备选取舍与正式契约草案；同意后进入编码实现，如需修改方案请先说明。
+    outputs:
+      - 目标子系统现状与约束梳理摘要
+      - docs/design/ 目标设计草案、正式契约草案与验收条件
+    done_criteria:
+      - 实读 how 与 system-design（含模板），严禁提前改写现状参考文档
+      - 明确列出需用户拍板的产品或架构取舍项；仅当存在未拍板阻塞项时保留 has_unresolved=true
     skills:
       - name: how
         instruction: |
@@ -20,10 +27,15 @@ steps:
 
   - id: architect_and_implement
     name: 接口定形与功能实现
+    goal: 先敲定跨边界核心类型与模块所有权，再完成功能实现与行为验证测试。
     when:
       all:
         - {step: explore_and_design, field: status, equals: completed}
         - {step: explore_and_design, field: has_unresolved, equals: false}
+    outputs:
+      - 符合目标设计与契约的源码实现及实跑验证测试结果
+    done_criteria:
+      - 实读 architect，严格对齐已确认目标设计、正式契约与项目 AGENTS.md，并运行相关测试或如实标注未验证边界
     skills:
       - name: architect
         instruction: |
@@ -32,6 +44,7 @@ steps:
 
   - id: review_and_fix
     name: 独立爆炸半径核验、评审与有界修复循环
+    goal: 在独立视角核查新功能的隐蔽影响面与代码质量，在有界轮次内收敛全部已证实缺陷。
     when:
       step: architect_and_implement
       field: changed
@@ -45,7 +58,13 @@ steps:
       steps:
         - id: review_and_blast
           name: 独立爆炸半径核验与代码评审
+          goal: 实跑核验隐蔽影响面并对照设计与规范执行只读快照评审。
           context: isolated
+          outputs:
+            - 爆炸半径实跑验证证据与只读代码评审报告
+          done_criteria:
+            - 实读 blast-radius 与 code-review，核查正确性、权限边界、数据完整性、失败恢复与验证有效性
+            - 发现已证实缺陷、规范偏差或验证缺口时保留 has_unresolved=true
           skills:
             - name: blast-radius
               instruction: |
@@ -56,10 +75,13 @@ steps:
 
         - id: remediate
           name: 定向修复评审问题
+          goal: 在既定类型边界与正式契约内修复独立评审指出的全部已证实问题。
           when:
             all:
               - {step: review_and_blast, field: status, equals: completed}
               - {step: review_and_blast, field: has_unresolved, equals: true}
+          done_criteria:
+            - 逐项修复 review_and_blast 指出的缺陷并补充运行验证；无授权或需用户拍板时保留 has_unresolved=true
           skills:
             - name: architect
               instruction: |
@@ -68,10 +90,16 @@ steps:
 
   - id: deliver_docs
     name: 现状同步、设计归档与体检
+    goal: 将已落地能力同步至现状参考、完成原设计归档/清理并运行文档检查。
     when:
       all:
         - {step: review_and_fix, field: status, equals: completed}
         - {step: review_and_fix, field: has_unresolved, equals: false}
+    outputs:
+      - 更新后的现状参考文档、归档或清理后的原设计文档、重要取舍决策记录与 check_docs.py 检查报告
+    done_criteria:
+      - 实读 system-reference、system-design 与 project-docs，稳定事实与关键图表已迁入现状参考，原设计已标为 implemented 归档或清理
+      - 全仓导航可达、常驻预算合规且已接入 check_docs.py 退出码为 0
     skills:
       - name: system-reference
         instruction: |

@@ -1,4 +1,4 @@
 interface:
   display_name: "项目工作流"
-  short_description: "按 YAML 编排串联内外部 Skill，支持三值条件、人工确认门禁、结构化有界循环、独立子会话评审与外部依赖预检安装"
-  default_prompt: "使用 $project-workflow，校验指定的项目 workflow YAML 并预检外部 Skill 依赖，按授权补齐缺失项后依条件、确认门禁、有界循环与上下文模式调度各 Skill 并汇总证据。"
+  short_description: "面向编程 Agent 的 v2 多 Skill 协作剧本，定义阶段目标、交付物与完成判据、确认门禁、独立子会话复核、有界循环与外部依赖预检安装"
+  default_prompt: "使用 $project-workflow，校验指定的项目 workflow v2 YAML 并预检外部 Skill 依赖，按阶段实读各 Skill 及模板，依交付物、完成判据、确认门禁、独立复核与有界循环完成协作并汇总证据。"

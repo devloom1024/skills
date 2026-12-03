@@ -3,10 +3,10 @@
 # requires-python = ">=3.10"
 # dependencies = ["PyYAML>=6.0,<7"]
 # ///
-"""Validate workflow YAML and skill source catalog without network access.
+"""Validate workflow YAML (v2) and skill source catalog (v1) without network access.
 
 Uses PyYAML 6 when installed; falls back to a strict Python standard-library parser
-covering the documented workflow and skill catalog v1 YAML subset (and JSON).
+covering the documented workflow v2 and skill catalog v1 YAML subset (and JSON).
 """
 import argparse
 import json
@@ -73,6 +73,12 @@ def nonempty_list(value, where):
     require(isinstance(value, list) and bool(value), f'{where}: expected non-empty list')
 
 
+def text_list(value, where):
+    nonempty_list(value, where)
+    for index, item in enumerate(value):
+        text_value(item, f'{where}[{index}]')
+
+
 def condition(value, allowed_steps, where, depth=0, scope_msg='must reference an earlier step'):
     require(depth < 8, f'{where}: maximum condition nesting is 8')
     require(isinstance(value, dict), f'{where}: expected condition mapping')
@@ -110,7 +116,7 @@ def _validate_skills(skills, where, skill_names):
 
 
 def _validate_step(step, where, previous, skill_names, allow_loop=True, forbidden_ids=None, outer_step_ids=None):
-    allowed = {'id', 'name', 'context', 'when', 'confirm', 'confirm_prompt', 'skills'}
+    allowed = {'id', 'name', 'goal', 'outputs', 'done_criteria', 'context', 'when', 'confirm', 'confirm_prompt', 'skills'}
     if allow_loop:
         allowed.add('loop')
     mapping(step, allowed, {'id'}, where)
@@ -121,6 +127,12 @@ def _validate_step(step, where, previous, skill_names, allow_loop=True, forbidde
         require(step['id'] not in forbidden_ids, f'{where}.id: inner loop step id conflicts with outer step id')
     if 'name' in step:
         text_value(step['name'], f'{where}.name')
+    if 'goal' in step:
+        text_value(step['goal'], f'{where}.goal')
+    if 'outputs' in step:
+        text_list(step['outputs'], f'{where}.outputs')
+    if 'done_criteria' in step:
+        text_list(step['done_criteria'], f'{where}.done_criteria')
     if 'when' in step:
         condition(step['when'], previous, f'{where}.when')
     if 'confirm' in step:
@@ -177,7 +189,7 @@ def _validate_step(step, where, previous, skill_names, allow_loop=True, forbidde
 
 def validate(data):
     mapping(data, {'version', 'name', 'description', 'steps'}, {'version', 'name', 'steps'}, 'workflow')
-    require(type(data['version']) is int and data['version'] == 1, 'version: only integer 1 is supported')
+    require(type(data['version']) is int and data['version'] == 2, 'version: only integer 2 is supported')
     text_value(data['name'], 'name')
     require(bool(IDENTIFIER.fullmatch(data['name'])), 'name: use lowercase identifier')
     if 'description' in data:

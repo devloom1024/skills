@@ -417,8 +417,16 @@ def test_check_workflow(errors: list[str]) -> None:
             False,
         ),
         "docs-migrate.yml": (
-            ["inventory_and_plan", "migrate_content", "finalize_and_audit"],
-            ["project-docs", "system-design", "system-reference", "engineering-standards", "project-guides"],
+            [
+                "inventory_and_plan",
+                "rebuild_governance",
+                "refactor_standards",
+                "migrate_reference_and_design",
+                "migrate_guides",
+                "verify_and_fix",
+                "finalize_and_audit",
+            ],
+            ["project-docs", "engineering-standards", "system-reference", "system-design", "project-guides"],
             False,
         ),
         "docs-audit.yml": (
@@ -501,14 +509,19 @@ def test_check_workflow(errors: list[str]) -> None:
             if not payload.get("valid"):
                 errors.append(f"check_workflow CLI ({filename}) reported invalid: {payload}")
 
-    # 3. Positive tests: `not`, `context: isolated`, apostrophes, indentless sequences,
-    #    multi-line JSON/flow, and literal block `---` / `...` / `\t`.
+    # 3. Positive tests: v2 goal/outputs/done_criteria, `not`, `context: isolated`, apostrophes,
+    #    indentless sequences, multi-line JSON/flow, and literal block `---` / `...` / `\t`.
     valid_cases = {
         "not_and_isolated": """
-version: 1
+version: 2
 name: check-not
 steps:
   - id: first
+    goal: Review diff independently.
+    outputs:
+      - Review report
+    done_criteria:
+      - Check correctness and test coverage
     context: isolated
     skills:
       - name: code-review
@@ -524,7 +537,7 @@ steps:
         instruction: Check docs.
 """,
         "indentless_and_apostrophes": """---
-version: 1 # \tcomment
+version: 2 # \tcomment
 name: demo
 description: Review user's uncommitted changes
 steps:
@@ -539,16 +552,22 @@ steps:
 ...
 """,
         "confirm_and_loop": """
-version: 1
+version: 2
 name: confirm-loop-demo
 steps:
   - id: draft
+    goal: Draft target design.
     confirm: after
     confirm_prompt: Confirm design before coding.
+    outputs:
+      - docs/design/proposal.md
+    done_criteria:
+      - Read system-design skill before authoring
     skills:
       - name: system-design
         instruction: Draft design.
   - id: fix_loop
+    goal: Converge review findings.
     confirm: before
     loop:
       max_iterations: 3
@@ -559,6 +578,8 @@ steps:
       steps:
         - id: review
           context: isolated
+          done_criteria:
+            - Report all verified defects
           skills:
             - name: code-review
               instruction: Review diff.
@@ -570,11 +591,14 @@ steps:
 """,
         "pretty_json": json.dumps(
             {
-                "version": 1,
+                "version": 2,
                 "name": "json-demo",
                 "steps": [
                     {
                         "id": "s1",
+                        "goal": "Review diff.",
+                        "outputs": ["Review summary"],
+                        "done_criteria": ["Verified against source"],
                         "skills": [{"name": "code-review", "instruction": "Review user's diff."}],
                     },
                     {
@@ -603,26 +627,30 @@ steps:
         errors.append(f"parse_frontmatter failed to unwrap quotes: {fm}")
 
     invalid_cases = [
-        ("duplicate key", "version: 1\nversion: 1\nname: a\nsteps:\n  - id: s\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("yaml11 yes bool", "version: 1\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n  - id: s2\n    when: {step: s1, field: changed, equals: yes}\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("invalid context", "version: 1\nname: a\nsteps:\n  - id: s1\n    context: parallel\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("anchor alias", "version: 1\nname: a\nsteps:\n  - id: &ref s1\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("forward step ref", "version: 1\nname: a\nsteps:\n  - id: s1\n    when: {step: s2, field: changed, equals: true}\n    skills:\n      - name: x\n        instruction: y\n  - id: s2\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("tab indentation", "version: 1\nname: a\nsteps:\n\t- id: s1\n\t  skills:\n\t    - name: x\n\t      instruction: y\n"),
-        ("multi doc after block", "version: 1\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: |\n          ok\n---\nversion: 1\n"),
-        ("trailing after quote", "version: 1\nname: \"a\" trailing\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("two flows on one line", "{version: 1} {name: a}\n"),
-        ("invalid confirm value", "version: 1\nname: a\nsteps:\n  - id: s1\n    confirm: always\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("confirm_prompt without confirm", "version: 1\nname: a\nsteps:\n  - id: s1\n    confirm_prompt: Continue?\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("step with both skills and loop", "version: 1\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
-        ("step with neither skills nor loop", "version: 1\nname: a\nsteps:\n  - id: s1\n"),
-        ("loop step setting context", "version: 1\nname: a\nsteps:\n  - id: s1\n    context: isolated\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
-        ("nested loop rejected", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: inner, field: status, equals: completed}\n      steps:\n        - id: inner\n          loop:\n            max_iterations: 2\n            until: {step: leaf, field: status, equals: completed}\n            steps:\n              - id: leaf\n                skills:\n                  - name: x\n                    instruction: y\n"),
-        ("loop max_iterations too high", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 6\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
-        ("loop max_iterations bool rejected", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: true\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
-        ("loop until referencing outer step", "version: 1\nname: a\nsteps:\n  - id: prep\n    skills:\n      - name: x\n        instruction: y\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: prep, field: status, equals: completed}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
-        ("loop inner id collides with outer step", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: done, field: status, equals: completed}\n      steps:\n        - id: done\n          skills:\n            - name: x\n              instruction: y\n  - id: done\n    skills:\n      - name: x\n        instruction: y\n"),
-        ("loop inner forward ref", "version: 1\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r2, field: status, equals: completed}\n      steps:\n        - id: r1\n          when: {step: r2, field: changed, equals: true}\n          skills:\n            - name: x\n              instruction: y\n        - id: r2\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("legacy version 1 rejected", "version: 1\nname: a\nsteps:\n  - id: s\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("blank goal", "version: 2\nname: a\nsteps:\n  - id: s\n    goal: \"   \"\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("empty outputs list", "version: 2\nname: a\nsteps:\n  - id: s\n    outputs: []\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("non-string done_criteria item", "version: 2\nname: a\nsteps:\n  - id: s\n    done_criteria:\n      - 123\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("duplicate key", "version: 2\nversion: 2\nname: a\nsteps:\n  - id: s\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("yaml11 yes bool", "version: 2\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n  - id: s2\n    when: {step: s1, field: changed, equals: yes}\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("invalid context", "version: 2\nname: a\nsteps:\n  - id: s1\n    context: parallel\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("anchor alias", "version: 2\nname: a\nsteps:\n  - id: &ref s1\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("forward step ref", "version: 2\nname: a\nsteps:\n  - id: s1\n    when: {step: s2, field: changed, equals: true}\n    skills:\n      - name: x\n        instruction: y\n  - id: s2\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("tab indentation", "version: 2\nname: a\nsteps:\n\t- id: s1\n\t  skills:\n\t    - name: x\n\t      instruction: y\n"),
+        ("multi doc after block", "version: 2\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: |\n          ok\n---\nversion: 2\n"),
+        ("trailing after quote", "version: 2\nname: \"a\" trailing\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("two flows on one line", "{version: 2} {name: a}\n"),
+        ("invalid confirm value", "version: 2\nname: a\nsteps:\n  - id: s1\n    confirm: always\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("confirm_prompt without confirm", "version: 2\nname: a\nsteps:\n  - id: s1\n    confirm_prompt: Continue?\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("step with both skills and loop", "version: 2\nname: a\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("step with neither skills nor loop", "version: 2\nname: a\nsteps:\n  - id: s1\n"),
+        ("loop step setting context", "version: 2\nname: a\nsteps:\n  - id: s1\n    context: isolated\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("nested loop rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: inner, field: status, equals: completed}\n      steps:\n        - id: inner\n          loop:\n            max_iterations: 2\n            until: {step: leaf, field: status, equals: completed}\n            steps:\n              - id: leaf\n                skills:\n                  - name: x\n                    instruction: y\n"),
+        ("loop max_iterations too high", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 6\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("loop max_iterations bool rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: true\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("loop until referencing outer step", "version: 2\nname: a\nsteps:\n  - id: prep\n    skills:\n      - name: x\n        instruction: y\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: prep, field: status, equals: completed}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("loop inner id collides with outer step", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: done, field: status, equals: completed}\n      steps:\n        - id: done\n          skills:\n            - name: x\n              instruction: y\n  - id: done\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("loop inner forward ref", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r2, field: status, equals: completed}\n      steps:\n        - id: r1\n          when: {step: r2, field: changed, equals: true}\n          skills:\n            - name: x\n              instruction: y\n        - id: r2\n          skills:\n            - name: x\n              instruction: y\n"),
     ]
     for label, bad_yaml in invalid_cases:
         try:
@@ -742,7 +770,7 @@ steps:
         wf_path = root / ".agents/workflows/demo.yml"
         wf_path.parent.mkdir(parents=True)
         wf_path.write_text(
-            "version: 1\nname: resolve-demo\nsteps:\n"
+            "version: 2\nname: resolve-demo\nsteps:\n"
             "  - id: s1\n    skills:\n"
             "      - name: local-skill\n        instruction: Use local.\n"
             "      - name: global-skill\n        instruction: Use global.\n"

@@ -9,7 +9,7 @@
 | Skill | 介绍 |
 | --- | --- |
 | [project-docs](skills/project-docs/SKILL.md) | 定义项目文档目录协议、五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
-| [project-workflow](skills/project-workflow/SKILL.md) | 按 YAML 工作流串联多个内外部 Skill，支持三值条件路由、关键节点人工确认门禁（`confirm`）、结构化有界评审修复循环（`loop`）、独立子会话评审，以及结合 `skills-lock.json` 与内置来源清单的外部 Skill 预检与授权安装（内置 6 条纯本仓流：`docs-init`、`docs-migrate`、`docs-audit`、`code-cleanup`、`pr-delivery`、`incident-to-standards`，以及 2 条联动 `pstack` 研发流）。 |
+| [project-workflow](skills/project-workflow/SKILL.md) | 面向 AI 编程 Agent（如 Codex、Claude Code）的 v2 多 Skill 协作剧本，按 YAML 定义阶段目标、必读 Skill、交付物（`outputs`）与完成判据（`done_criteria`），支持人工确认门禁（`confirm`）、独立子会话复核（`context: isolated`）、结构化有界循环（`loop`）与外部 Skill 预检授权安装（内置 6 条纯本仓流：`docs-init`、`docs-migrate`、`docs-audit`、`code-cleanup`、`pr-delivery`、`incident-to-standards`，以及 2 条联动 `pstack` 研发流）。 |
 
 ### 文档内容域（按研发阶段与单一真相源分工）
 

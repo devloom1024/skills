@@ -1,14 +1,20 @@
 # Optional pstack integration workflow: requires external pstack skills (how, why, tdd, blast-radius)
 # alongside local Devloom skills (code-review, system-reference, project-docs).
-version: 1
+version: 2
 name: bug-fix-pstack
-description: 联动 pstack 的 Bug 排查与修复完整闭环：只读代码走查与历史考古、根因人工确认、TDD 复现修复、独立视角爆炸半径与代码评审有界修复循环，以及现状文档同步（需额外安装 pstack 的 how、why、tdd、blast-radius）。
+description: 联动 pstack 的 Bug 排查与修复完整剧本：只读代码走查与历史考古、根因人工确认、TDD 复现修复、独立视角爆炸半径与代码评审有界修复循环，以及现状文档同步（需额外安装 pstack 的 how、why、tdd、blast-radius）。
 
 steps:
   - id: investigate
     name: 只读根因排查与历史考古
+    goal: 追踪真实调用链与历史变更，定位根因并确认是否触碰刻意保留的兼容约束。
     confirm: after
     confirm_prompt: 请确认已定位的根因与历史兼容约束是否准确；确认后进入复现与改码修复，如需补充排查方向请直接指出。
+    outputs:
+      - 含代码路径与历史依据的根因定位报告及兼容约束说明
+    done_criteria:
+      - 实读 how 与 why，严格只读未改动源码；所有结论均附真实调用链与提交依据
+      - 根因证据尚不充分时保留 has_unresolved=true 并列出缺口，禁止盲目改码
     skills:
       - name: how
         instruction: |
@@ -20,10 +26,15 @@ steps:
 
   - id: reproduce_and_fix
     name: 复现与根因修复
+    goal: 先构建最小失败复现或回归测试，再实施最小根因修复并验证通过。
     when:
       all:
         - {step: investigate, field: status, equals: completed}
         - {step: investigate, field: has_unresolved, equals: false}
+    outputs:
+      - 最小回归测试（或可执行复现脚本）、最小根因修复改动与实跑验证输出
+    done_criteria:
+      - 实读 tdd，已先复现失败再实施修复并确认回归验证通过（只读请求下仅输出方案不改盘）
     skills:
       - name: tdd
         instruction: |
@@ -32,6 +43,7 @@ steps:
 
   - id: review_and_fix
     name: 独立爆炸半径核验、评审与有界修复循环
+    goal: 在独立视角核查修复的隐蔽影响面与代码质量，在有界轮次内收敛全部已证实问题。
     when:
       step: reproduce_and_fix
       field: changed
@@ -45,7 +57,13 @@ steps:
       steps:
         - id: review_and_blast
           name: 独立爆炸半径核验与代码评审
+          goal: 实跑核验 diff 之外的隐蔽影响面并做只读快照代码评审。
           context: isolated
+          outputs:
+            - 爆炸半径实跑证据与只读代码评审报告
+          done_criteria:
+            - 实读 blast-radius 与 code-review，关键安全前提均有实跑命令/脚本证据而非口头断言
+            - 发现已证实缺陷、回归风险或验证缺口时保留 has_unresolved=true
           skills:
             - name: blast-radius
               instruction: |
@@ -56,10 +74,13 @@ steps:
 
         - id: remediate
           name: 定向修复评审问题
+          goal: 针对独立评审与爆炸半径核验指出的缺陷执行最小修正并补充验证。
           when:
             all:
               - {step: review_and_blast, field: status, equals: completed}
               - {step: review_and_blast, field: has_unresolved, equals: true}
+          done_criteria:
+            - 逐项修复 review_and_blast 指出的已证实问题并补充回归验证；无授权或需用户拍板时保留 has_unresolved=true
           skills:
             - name: tdd
               instruction: |
@@ -68,10 +89,15 @@ steps:
 
   - id: sync_docs
     name: 现状文档同步与体检
+    goal: 若修复改变了公开语义、边界或已知限制，同步现状参考并运行文档检查。
     when:
       all:
         - {step: review_and_fix, field: status, equals: completed}
         - {step: review_and_fix, field: has_unresolved, equals: false}
+    outputs:
+      - 受影响现状参考更新（或无需更新说明）与 check_docs.py 检查结果
+    done_criteria:
+      - 实读 system-reference 与 project-docs，所有对外语义变化已同步且导航与 check_docs.py 检查通过
     skills:
       - name: system-reference
         instruction: |

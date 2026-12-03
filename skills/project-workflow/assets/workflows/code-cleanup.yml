@@ -1,10 +1,16 @@
-version: 1
+version: 2
 name: code-cleanup
-description: 纯本仓代码质量闭环：执行保义务代码简化，并进入有界“独立评审 ↔ 有界修正”循环直至清零或达上限（仅依赖 code-simplification 与 code-review）。
+description: 纯本仓代码质量剧本：先执行保义务代码简化，再进入有界“独立评审 <-> 有界修正”循环直至缺陷清零或达上限（零外部依赖）。
 
 steps:
   - id: simplify
-    name: 代码简化
+    name: 保义务代码简化
+    goal: 在保护对外契约与项目约定的前提下，识别并实施高价值的代码简化与验证。
+    outputs:
+      - 简化改动清单（或只读候选清单）、保留义务说明与实跑验证结果
+    done_criteria:
+      - 实读 code-simplification 及命中的参考规范，未破坏公开契约、行为边界与项目工程约定
+      - 仅在已获修改授权时落盘，并运行适用测试/检查或如实标注未覆盖边界
     skills:
       - name: code-simplification
         instruction: |
@@ -14,6 +20,7 @@ steps:
 
   - id: review_and_fix
     name: 独立评审与有界修复循环
+    goal: 在独立上下文只读评审简化净改动，并在有界轮次内收敛全部已证实缺陷。
     when:
       step: simplify
       field: changed
@@ -27,7 +34,13 @@ steps:
       steps:
         - id: review
           name: 独立评审当前净改动
+          goal: 摆脱写作者偏误，核查本轮净简化是否引入回归、违背规范或验证不足。
           context: isolated
+          outputs:
+            - 只读快照代码评审报告（已证实缺陷、规范偏差与验证缺口）
+          done_criteria:
+            - 实读 code-review 及命中的参考规范，严格区分本轮净改动与用户原有未提交改动
+            - 发现任一已证实缺陷或阻断性规范偏差时保留 has_unresolved=true
           skills:
             - name: code-review
               instruction: |
@@ -37,10 +50,13 @@ steps:
 
         - id: remediate
           name: 有界修正或回退
+          goal: 针对独立评审指出的未决缺陷执行最小修正或回退有损简化。
           when:
             all:
               - {step: review, field: status, equals: completed}
               - {step: review, field: has_unresolved, equals: true}
+          done_criteria:
+            - 逐项修复或回退 review 指出的缺陷并补充验证；无修改授权或需用户拍板时保持现状并保留 has_unresolved=true
           skills:
             - name: code-simplification
               instruction: |

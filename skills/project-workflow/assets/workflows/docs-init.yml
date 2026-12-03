@@ -1,12 +1,20 @@
-version: 1
+version: 2
 name: docs-init
-description: 纯本仓项目文档初始化闭环：先建立最小 AGENTS.md、导航骨架、决策记录协议与 check_docs.py 检查入口，经人工确认后按项目实际源码与工具链补写初始系统现状与开发测试指南，最后验收导航与体检（仅依赖 project-docs、system-reference 与 project-guides）。
+description: 纯本仓项目文档初始化剧本：先建立最小 AGENTS.md、导航骨架、决策记录协议与 check_docs.py 检查入口，经人工确认后按真实源码与工具链补写初始系统现状与开发测试指南，最后验收导航与体检（零外部依赖）。
 
 steps:
   - id: bootstrap
     name: 建立最小文档治理骨架与检查入口
+    goal: 为项目建立最小常驻指令、文档导航、决策记录协议与本地文档检查基线。
     confirm: after
     confirm_prompt: 请确认初始化后的 AGENTS.md 边界、决策记录协议与检查预算；若仅需最小骨架可在此结束，确认后将按现有源码与工具链补齐初始现状参考与开发测试指南。
+    outputs:
+      - 根 AGENTS.md（及按需子树 AGENTS.md）、docs/AGENTS.md、根 README.md 与 docs/README.md
+      - 已选定的决策记录协议入口（既有 ADR / 外部 Notes / 轻量 ADR）
+      - scripts/check_docs.py 与预留合理余量的 docs/doc-rules.json
+    done_criteria:
+      - 实读 project-docs 的 initialize.md、agents.md、root-agents.md 与 docs-agents.md 模板，无模板占位符残留、无空子目录凑数
+      - docs/doc-rules.json 预算按合理信息密度留有余量，检查脚本注明上游 Skill 来源版本
     skills:
       - name: project-docs
         instruction: |
@@ -16,10 +24,17 @@ steps:
 
   - id: author_initial_docs
     name: 按需补写初始现状参考与开发测试指南
+    goal: 基于真实源码与可执行配置补齐初始架构图谱与开发/测试指南。
     when:
       all:
         - {step: bootstrap, field: status, equals: completed}
         - {step: bootstrap, field: has_unresolved, equals: false}
+    outputs:
+      - docs/architecture.md 与必要的核心模块 README.md（有源码时）
+      - docs/development.md 与 docs/testing.md（有真实构建/测试配置时）
+    done_criteria:
+      - 实读 system-reference 与 project-guides 及对应叶子规范，只写经源码和配置核实的现状，严禁混入未落地目标设计
+      - 未在当前环境实跑验证的命令如实标注未验证边界；纯空项目无源码时跳过正文编写并明确说明
     skills:
       - name: system-reference
         instruction: |
@@ -31,10 +46,16 @@ steps:
 
   - id: verify_init
     name: 导航可达性核验与初始化体检
+    goal: 核对全仓文档入口可达性、无占位符残留并运行 check_docs.py 给出真实采用状态。
     when:
       step: author_initial_docs
       field: status
       equals: completed
+    outputs:
+      - check_docs.py 运行结果、导航可达性核查结论与采用状态报告
+    done_criteria:
+      - 从根 README.md、AGENTS.md 与 docs/README.md 可到达全部新建文档与决策入口
+      - 运行项目内 check_docs.py 退出码为 0，如实报告尚未建立的文档类别与未验证边界
     skills:
       - name: project-docs
         instruction: |
