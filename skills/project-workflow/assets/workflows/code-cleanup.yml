@@ -26,7 +26,7 @@ steps:
       field: changed
       equals: true
     loop:
-      max_iterations: 3
+      max_iterations: 2
       until:
         step: review
         field: has_unresolved
@@ -36,6 +36,7 @@ steps:
           name: 独立评审当前净改动
           goal: 摆脱写作者偏误，核查本轮净简化是否引入回归、违背规范或验证不足。
           context: isolated
+          session: reuse
           outputs:
             - 只读快照代码评审报告（已证实缺陷、规范偏差与验证缺口）
           done_criteria:

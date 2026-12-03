@@ -5,7 +5,7 @@ description: 纯本仓文档漂移审计与有界修复剧本：先在独立视�
 steps:
   - id: audit
     name: 独立视角只读漂移审计
-    goal: 在干净独立视角下对照真实源码、契约与静态检查，找出全部已证实的文档漂移、断链、归档遗漏与预算问题。
+    goal: 在干净独立视角下对照真实源码、契约与静态检查，找出全部已证实的文档漂移、断链、已完成蓝图未清理与预算问题。
     context: isolated
     confirm: after
     confirm_prompt: 请审阅本次文档漂移审计报告；若仅需只读审计可在此结束，确认修复范围与写盘授权后将进入定向修复与独立复检闭环。
@@ -18,7 +18,7 @@ steps:
     skills:
       - name: project-docs
         instruction: |
-          按治理维护与漂移审计场景执行严格只读检查：运行项目内 check_docs.py（或自带脚本）并对照当前源码、正式契约与活跃设计核对失实、断链、设计归档遗漏与常驻文档预算超限。
+          按治理维护与漂移审计场景执行严格只读检查：运行项目内 check_docs.py（或自带脚本）并对照当前源码、正式契约与活跃设计核对失实、断链、已完成蓝图未清理与常驻文档预算超限。
           逐项区分已证实问题、待核实缺口与可选改进，写明每项问题应承接修复的唯一所有者与对应 Skill；发现待修复实质问题时保留 has_unresolved=true。
 
   - id: fix_and_recheck
@@ -48,7 +48,7 @@ steps:
             - name: engineering-standards
               instruction: 仅针对最新审计/复检指出的规范条款或 AGENTS.md 规则摘要偏差做最小修正；无相关问题时跳过。
             - name: system-design
-              instruction: 仅针对最新审计/复检指出的已完成设计归档遗漏或活跃设计状态失实执行归档/清理；无相关问题时跳过。
+              instruction: 仅针对最新审计/复检指出的已完成蓝图滞留或活跃蓝图状态失实执行事实/决策核对与清理删除；无相关问题时跳过。
             - name: project-docs
               instruction: 仅针对最新审计/复检指出的导航断链、孤立页、交叉引用或常驻预算超限做最小修复；无相关问题时跳过。
 
@@ -56,6 +56,7 @@ steps:
           name: 独立复检修复结果与体检清零
           goal: 在独立只读视角下重新核验全部审计项均已消除且未引入新断链或失实。
           context: isolated
+          session: reuse
           outputs:
             - 独立复检结论、check_docs.py 输出与剩余未决清单
           done_criteria:

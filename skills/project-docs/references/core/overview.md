@@ -13,15 +13,15 @@
 | 根与子树 `AGENTS.md` | 全仓/子树常驻工程约束、条件化必读索引与常用命令 | `project-docs`（规则条款由 `engineering-standards` 同步摘要） |
 | `docs/AGENTS.md` | 项目文档归属、命名、写作与自动检查规则 | `project-docs` |
 | 根 `README.md` / `docs/README.md` | 项目定位起步入口 / 维护者文档总导航 | `project-docs` |
-| `docs/design/` | 实现前或实施中的目标设计（完成后删除或只读归档至 `archive/`） | `system-design` |
+| `docs/design/` | 仅限跨模块、新系统或重大重构的未落地长期目标蓝图（实现拆净后直接删除，不建 `archive/`；**不放单次任务执行计划**） | `system-design` |
 | `api/openapi/`、`proto/`、`db/migrations/` | 机器可读正式契约权威定义（沿用项目技术栈目录） | `system-design` / 契约工具链 |
 | `docs/architecture.md`、`docs/subsystems/`、模块 `README.md` | 已实现系统的架构图谱、跨模块语义与单模块用法限制 | `system-reference` |
 | `docs/standards/`（含 `defensive-patterns/`） | 需展开说明的已采纳编码、评审规范与领域防错 | `engineering-standards` |
 | `docs/development.md`、`docs/testing.md`、`docs/cookbook/`、`docs/user/` | 贡献者环境/测试/单任务教程与产品用户操作指南 | `project-guides` |
 | `docs/postmortem/` | 真实事故机制、漏检原因与可验证防复发措施 | `incident-postmortem` |
-| `.agents/notes/`、`docs/adr/` 或 `docs/decisions/` | 重要技术选型背景、备选方案代价与推翻条件 | 项目既有 ADR 或 `write-notes-like-deepseek` |
+| `.agents/notes/`（推荐默认）或既有 `docs/decisions/` / `docs/adr/` | 提案→决策主通道：难逆转技术选型的背景、备选方案代价与推翻条件（同一项目二选一，不并存两套） | `write-notes-like-deepseek`（离线兜底为轻量 ADR） |
 
-按真实内容按需建立，**不为凑齐目录结构创建空文件或空目录**。模块参考就近放在模块源码目录；站点构建、多语言翻译或版本历史确有需要时，明确权威来源与生成同步方式。
+按真实内容按需建立，**不为凑齐目录结构创建空文件或空目录**；单次任务的开发顺序、文件改动清单与联调计划留在会话或 PR 描述中，不纳入 `docs/design/`。模块参考就近放在模块源码目录；站点构建、多语言翻译或版本历史确有需要时，明确权威来源与生成同步方式。
 
 ## 组织、命名与可达性
 

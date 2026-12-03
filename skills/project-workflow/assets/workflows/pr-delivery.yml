@@ -37,17 +37,17 @@ steps:
 
   - id: audit_docs
     name: 导航核验与文档体检
-    goal: 核验受影响文档的入口可达性、设计归档与预算，并运行项目文档检查器。
+    goal: 核验受影响文档的入口可达性、已完成蓝图清理与预算，并运行项目文档检查器。
     when:
       all:
         - {step: sync_reference, field: status, equals: completed}
         - {step: sync_reference, field: has_unresolved, equals: false}
     outputs:
-      - 导航与归档核验结果、check_docs.py 运行报告与未验证边界
+      - 导航与蓝图清理核验结果、check_docs.py 运行报告与未验证边界
     done_criteria:
       - 实读 project-docs 相关规范，所有受影响链接与决策入口可达；已接入 check_docs.py 时运行且退出码为 0
     skills:
       - name: project-docs
         instruction: |
-          核对受影响文档的入口导航可达性、已完成设计的归档状态（若有）、决策记录链接与常驻文档预算，并运行项目内 check_docs.py（若已接入）。
+          核对受影响文档的入口导航可达性、已完成蓝图是否已拆净清理（若有）、决策记录链接与常驻文档预算，并运行项目内 check_docs.py（若已接入）。
           只读请求下仅报告待修复项不改文件；输出最终检查结果与未验证边界。

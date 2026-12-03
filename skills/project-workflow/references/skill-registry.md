@@ -48,7 +48,7 @@
 
 ## 定制工作流按需选用外部 Skill 参考表
 
-内置的 6 条纯本仓工作流均零外部依赖；2 条核心 `pstack` 研发流（`bug-fix-pstack`、`feature-dev-pstack`）已内置 `how`、`why`、`tdd`、`architect`、`blast-radius`。以下已登记在 [assets/skills.yml](../assets/skills.yml) 中的可选外部 Skill **不强塞进默认工作流**，仅在使用本 Skill 为目标项目编写或扩展定制工作流、且确实命中对应场景时按需引入（写入 YAML 后即可由 `--resolve` 自动解析来源）：
+内置的 6 条纯本仓工作流均零外部依赖；3 条联动研发流（`bug-fix-pstack`、`optimize-pstack`、`feature-dev-pstack`）已内置 `pstack` 核心补位（`how`、`why`、`tdd`、`architect`、`blast-radius`），其中 `optimize-pstack` 与 `feature-dev-pstack` 同步编入外部决策记录 Skill `write-notes-like-deepseek` 承接 `.agents/notes/` 写作与落地收口。以下已登记在 [assets/skills.yml](../assets/skills.yml) 中的可选外部 Skill **不强塞进默认工作流**，仅在使用本 Skill 为目标项目编写或扩展定制工作流、且确实命中对应场景时按需引入（写入 YAML 后即可由 `--resolve` 自动解析来源）：
 
 | 定制场景 | 建议引入的外部 Skill | 典型编排位置与协同方式 |
 | --- | --- | --- |
@@ -60,4 +60,4 @@
 | 事故教训/规范升级为自动门禁 | `correct` | 接在 `engineering-standards` 之后，将重复踩坑规则直接编码进 lint / CI 门禁 |
 | 缺少或需校准端到端应用验证入口 | `create-verification-skill`、`maintain-verification-skill` | 作为独立一次性建制或周期校准步，为项目生成/更新专属 `verify-*` Skill |
 | 长篇现状文档或操作指南去套话 | `unslop` | 放在 `system-reference` / `project-guides` 终稿前的可选润色步 |
-| 显式串联外部决策记录（Notes） | `write-notes-like-deepseek` | 仅当项目已明确采用外部 Notes 体系且希望在流程中显式记档时引入（否则沿用 `project-docs` 默认 ADR 协议） |
+| 显式串联外部决策记录（Notes） | `write-notes-like-deepseek` | 已内置编入 `optimize-pstack` 与 `feature-dev-pstack` 承接 `.agents/notes/`；在定制文档或专项工作流中也按需引用（项目已采用既有 ADR 时跳过） |

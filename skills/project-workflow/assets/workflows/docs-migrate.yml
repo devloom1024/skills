@@ -9,7 +9,7 @@ steps:
     confirm: after
     confirm_prompt: 请审阅旧文档盘点映射表、信息保真清单（待保留图表与关键章节）、存量 AGENTS.md 与 docs/standards/ 重构范围、合法保留例外及决策记录协议；确认后分步落地迁入并在清理旧树前做独立保真复核。
     outputs:
-      - 逐项处置映射表（原路径 -> 信息属性 -> 迁入/合并/拆分/归档/删除/合法例外 -> 目标所有者与负责 Skill -> 受影响消费者）
+      - 逐项处置映射表（原路径 -> 信息属性 -> 迁入/合并/拆分/删除/合法例外 -> 目标所有者与负责 Skill -> 受影响消费者）
       - 信息保真基线清单（逐篇登记原文档中仍符合源码的 Mermaid 图表、状态机、关键配置默认值、边界语义与用法示例及目标落点）
       - 存量 AGENTS.md 与 docs/standards/ 冲突/缺口清单，以及待用户拍板的保留例外与决策记录协议
     done_criteria:
@@ -63,20 +63,20 @@ steps:
 
   - id: migrate_reference_and_design
     name: 高保真迁入架构、子系统参考与目标设计
-    goal: 对照真实源码与契约，高保真迁入已实现系统现状参考、活跃目标设计、有追溯价值的归档原稿及权威契约文件。
+    goal: 对照真实源码与契约，高保真迁入已实现系统现状参考、未落地活跃目标蓝图、重要历史决策记录及权威契约文件。
     when:
       step: refactor_standards
       field: status
       equals: completed
     outputs:
       - docs/architecture.md、docs/subsystems/ 与受影响的模块 README.md
-      - docs/design/ 活跃目标设计（含索引 README.md）与 docs/design/archive/ 已实现归档原稿
+      - docs/design/ 活跃未落地蓝图（含索引 README.md）
       - 迁入权威路径的正式契约（如 api/openapi/ 等）及沉淀出的重要历史决策记录
     done_criteria:
       - 实读 system-reference（含 architecture.md、subsystems.md、module-readme.md）与 system-design（含 design-guide.md），严格区分当前已实现事实与未落地目标设计
       - 严格对照盘点阶段的信息保真基线清单：原文档中仍符合源码的 Mermaid 架构图、领域关系图、处理流程图、状态机转换图、关键时序图、状态矩阵、边界语义与真实模块用法示例均已保真迁入或按源码更新，禁止将复杂子系统压缩成丢失图表与核心语义的短摘要
       - 现状参考中的 Mermaid 图仅绘制已实现组件与源码中真实存在的扩展点接口，将尚未落地的未来模块/虚线规划链路剥离至 docs/design/ 目标设计图，不混画在现状图中
-      - 遵循克制归档原则：仅对仍具重要演进脉络或偏差追溯价值的已实现大稿标为 implemented 移入 docs/design/archive/；已被现状参考、契约与 ADR 完整吸收的薄稿直接删除，避免 archive/ 沦为重复副本库
+      - 已实现的旧设计稿在稳定事实高保真迁入现状参考与契约、长期选型理由抽入决策记录后直接删除，不建 docs/design/archive/ 重复副本库（历史全文由 Git 保留）
     skills:
       - name: system-reference
         instruction: |
@@ -84,7 +84,7 @@ steps:
           保留并按源码更新仍成立的 Mermaid 图表（架构图、领域关系图、流程图、状态机、关键时序图）、边界语义表与真实代码示例，同时剥离现状图中尚未落地的未来组件（仅保留已存在的代码扩展点接口），不将复杂业务参考强压成空洞摘要。
       - name: system-design
         instruction: |
-          按已确认映射将尚未实现或进行中的有效设计（含完整远景协作图）迁入 docs/design/ 活跃区并标注状态；将正式契约迁至权威目录并核对内部引用；按克制归档原则，仅将仍具重要演进或偏差追溯价值的已实现设计原稿补注现状链接、标为 implemented 后移入 docs/design/archive/，已被现状参考与 ADR 完全吸收的薄稿直接删除，并在 docs/design/README.md 建立导航。
+          按已确认映射将尚未实现或进行中的有效长期蓝图（含完整远景协作图）迁入 docs/design/ 活跃区并标注状态，在 docs/design/README.md 建立导航；将正式契约迁至权威目录并核对内部引用；已实现的旧设计稿在确认稳定事实已高保真迁入现状参考与契约、长期取舍已沉淀进决策记录后直接删除，不建 docs/design/archive/ 副本库。
 
   - id: migrate_guides
     name: 核实并归位开发、测试与用户操作指南
@@ -123,6 +123,7 @@ steps:
         - id: fidelity_review
           name: 独立保真度与迁移质量复核
           context: isolated
+          session: reuse
           goal: 对照原始文档基线与真实源码，客观检查是否遗漏图表/章节、是否混入未落地组件、是否敷衍跳过存量 AGENTS.md 或 docs/standards/ 重构。
           outputs:
             - 逐项保真度与规范达标复核报告（区分已证实遗漏/缺陷与未验证边界）
@@ -130,13 +131,13 @@ steps:
             - 对照原文档与盘点保真清单，逐篇核对有效 Mermaid 图表、状态机、边界语义、环境配置默认值与关键示例均未无故丢失，且现状参考图未混画尚未落地的未来组件
             - 核对根/子树 AGENTS.md 与 docs/AGENTS.md 已按模板完整重构、决策记录协议已落地
             - 核对 docs/standards/ 全部存量文件已消除体系冲突、对齐最新源码并统一分级标签与正反例格式
-            - 核对已实现设计原稿遵循克制归档原则（不盲删重要演进大稿，也不一刀切把已完全吸收的薄稿全堆入 archive/），面向终端用户的管理台操作已按需归位 docs/user/
+            - 核对已实现旧设计稿在确认事实与决策已完整迁入后直接删除（不建 docs/design/archive/ 重复副本库），面向终端用户的管理台操作已按需归位 docs/user/
             - 存在任一实质缺口时必须保留 has_unresolved=true
           skills:
             - name: project-docs
               instruction: |
                 在独立只读视角下，对照迁移前的原始文档基线（如 git HEAD 中的旧文档）、盘点映射与真实源码，严格核查本步全部 done_criteria。
-                重点抓出典型退化：1）AGENTS.md 或 docs/AGENTS.md 敷衍未重构；2）存量 docs/standards/ 未统一重构或与源码/新体系冲突；3）设计稿迁入参考/指南后丢失关键 Mermaid 图表、状态机、边界语义、配置默认值或示例，或在现状图中混画未落地未来组件；4）归档处置失当或未按读者拆分 docs/user/。发现任何实质缺口均列明具体文件与修改项，并保留 has_unresolved=true。
+                重点抓出典型退化：1）AGENTS.md 或 docs/AGENTS.md 敷衍未重构；2）存量 docs/standards/ 未统一重构或与源码/新体系冲突；3）设计稿迁入参考/指南后丢失关键 Mermaid 图表、状态机、边界语义、配置默认值或示例，或在现状图中混画未落地未来组件；4）已实现设计稿未拆净清理或残留重复副本、未按读者拆分 docs/user/。发现任何实质缺口均列明具体文件与修改项，并保留 has_unresolved=true。
 
         - id: remediate_migration
           name: 定向补齐复核指出的缺口
@@ -155,7 +156,7 @@ steps:
             - name: system-reference
               instruction: 仅补齐 fidelity_review 指出的架构/子系统/模块 README 丢失图表、状态机、边界语义或代码示例，并清理现状图中的未落地未来节点；无相关缺口时跳过。
             - name: system-design
-              instruction: 仅修复 fidelity_review 指出的活跃设计或归档原稿处置缺口；无相关缺口时跳过。
+              instruction: 仅修复 fidelity_review 指出的活跃蓝图或已完成旧设计稿拆净清理缺口；无相关缺口时跳过。
             - name: project-guides
               instruction: 仅补齐 fidelity_review 指出的开发/测试/Cookbook/用户指南缺失配置样例、可操作步骤或 docs/user/ 拆分缺口；无相关缺口时跳过。
 

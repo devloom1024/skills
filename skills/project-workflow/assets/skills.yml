@@ -9,7 +9,7 @@ skills:
     description: Agent 驱动的 YAML 工作流编排与依赖预检
   system-design:
     source: devloom1024/skills
-    description: 实现前目标设计、正式契约草案与实现后归档交接
+    description: 实现前长期目标蓝图、正式契约草案与实现后交接清理
   system-reference:
     source: devloom1024/skills
     description: 已实现系统架构、子系统语义与模块现状参考

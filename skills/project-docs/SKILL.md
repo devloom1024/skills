@@ -19,18 +19,18 @@ description: >-
 | 信息类别 | 标准落位（按需建立） | 唯一正文职责 | 专项内容 Skill 插槽 |
 |---|---|---|---|
 | 常驻工程规则 | 根与子树 `AGENTS.md`、`docs/AGENTS.md` | 全仓/子树常驻约束、条件化必读索引与真实命令入口 | 本 Skill（`project-docs`；规则条款由 `engineering-standards` 同步摘要） |
-| 实现前目标设计 | `docs/design/`（完成后删除或归档至 `archive/`） | 未实现或实施中的目标边界、方案取舍与验收条件 | `system-design` |
+| 长期系统蓝图设计 | `docs/design/`（仅存活跃未落地蓝图，实现拆净后删除） | 仅限跨模块、新系统或重大重构的目标架构蓝图与验收条件（**不放单次任务执行计划，不建 `archive/` 副本库**） | `system-design` |
 | 正式契约来源 | `api/openapi/`、`proto/`、`db/migrations/` 等 | 接口、协议、配置 Schema 或表结构的机器可读权威定义 | `system-design` / 项目既有契约工具链 |
 | 当前系统与操作事实 | `README.md`、`docs/`、模块旁 `README.md` | 已实现系统组成与接口语义；开发/测试/Cookbook/用户指南；工程规范；事故复盘 | `system-reference`、`project-guides`、`engineering-standards`、`incident-postmortem` |
-| 历史决策理由 | `.agents/notes/`、`docs/adr/` 或 `docs/decisions/` | 重要技术选型背景、备选方案代价与推翻条件 | 项目既有 ADR 或 `write-notes-like-deepseek` |
+| 提案与长期决策记录 | `.agents/notes/`（推荐默认）或既有 `docs/decisions/` / `docs/adr/` | 难逆转技术选型的提案、备选方案代价、最终决策与推翻条件 | `write-notes-like-deepseek`（离线兜底为轻量 ADR） |
 
 ## 按项目状态选择治理场景
 
 | 实际状态或任务 | 一跳进入的场景流程 | 核心交付 |
 |---|---|---|
 | 尚无成体系文档，或从零启动新项目 | [初始化建制](references/scenarios/initialize.md) | 最小 `AGENTS.md` 与 `docs/AGENTS.md`、导航骨架、检查脚本与决策记录协议 |
-| 已有文档尚未收敛，或仍残留旧文档树 | [旧文档迁移](references/scenarios/migrate.md) | 盘点映射、信息归位、引用与消费者修复、旧位置归档或清理 |
-| 已采用项目的归档收尾、预算维护与漂移审计 | [治理与漂移审计](references/scenarios/audit.md) | 导航可达性修复、设计归档核验、预算维护与 `check_docs.py` 体检报告 |
+| 已有文档尚未收敛，或仍残留旧文档树 | [旧文档迁移](references/scenarios/migrate.md) | 盘点映射、信息归位、引用与消费者修复、旧位置清理 |
+| 已采用项目的收尾清理、预算维护与漂移审计 | [治理与漂移审计](references/scenarios/audit.md) | 导航可达性修复、已完成蓝图清理核验、预算维护与 `check_docs.py` 体检报告 |
 
 ## 一跳按需核心协议与模板
 
@@ -43,7 +43,7 @@ description: >-
 ## 执行纪律
 
 1. **先判边界与授权**：定位项目根目录、当前 `AGENTS.md` 与授权范围；只读审计请求不修改文件，局部开发不擅自发起全仓文档重写。
-2. **严守容器职责**：核对五类所有者归属、导航可达性、设计归档状态与 `docs/doc-rules.json` 预算；涉及大段设计论证、系统参考、规范条款、教程或复盘正文撰写时，按 [Skill 插槽与决策记录适配](references/core/adapters.md) 路由至对应专项 Skill。
+2. **严守容器职责**：核对五类所有者归属、导航可达性、活跃蓝图清理状态与 `docs/doc-rules.json` 预算；涉及大段设计论证、系统参考、规范条款、教程或复盘正文撰写时，按 [Skill 插槽与决策记录适配](references/core/adapters.md) 路由至对应专项 Skill。
 3. **运行项目内检查**：目标项目无等效检查工具时交付 `scripts/check_docs.py` 与 `docs/doc-rules.json`；临时只读审计可直接运行本 Skill 自带脚本：
    ```sh
    python3 scripts/check_docs.py . --config docs/doc-rules.json --json
@@ -52,4 +52,4 @@ description: >-
 
 ## 交付与采用状态
 
-报告所选场景与范围、骨架与导航变更、旧材料或设计归档处置、适配器接入情况、实际运行的检查命令结果与未验证边界，并明确标注采用状态（**未采用** / **部分采用** / **已采用**）。仍存在未收敛旧树、关键入口断链、未落实预算检查或必要决策入口悬空时，只能标记为**部分采用**。
+报告所选场景与范围、骨架与导航变更、旧材料或已完成蓝图清理处置、适配器接入情况、实际运行的检查命令结果与未验证边界，并明确标注采用状态（**未采用** / **部分采用** / **已采用**）。仍存在未收敛旧树、关键入口断链、未落实预算检查或必要决策入口悬空时，只能标记为**部分采用**。

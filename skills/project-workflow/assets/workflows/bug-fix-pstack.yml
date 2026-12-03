@@ -19,6 +19,7 @@ steps:
       - name: how
         instruction: |
           只读追踪故障现象对应的真实运行流、状态边界与关键调用链，定位首次偏离预期的位置，不修改任何代码。
+          窄范围优先在主会话定向阅读；仅跨多模块陌生调用链时最多派 1 个只读探索子会话且主会话直接复用其结论，不重复通读同一批文件。
       - name: why
         instruction: |
           核查相关提交与变更记录，确认当前行为属于缺陷还是刻意保留的历史约束与兼容边界。
@@ -49,7 +50,7 @@ steps:
       field: changed
       equals: true
     loop:
-      max_iterations: 3
+      max_iterations: 2
       until:
         step: review_and_blast
         field: has_unresolved
@@ -59,15 +60,16 @@ steps:
           name: 独立爆炸半径核验与代码评审
           goal: 实跑核验 diff 之外的隐蔽影响面并做只读快照代码评审。
           context: isolated
+          session: reuse
           outputs:
             - 爆炸半径实跑证据与只读代码评审报告
           done_criteria:
             - 实读 blast-radius 与 code-review，关键安全前提均有实跑命令/脚本证据而非口头断言
-            - 发现已证实缺陷、回归风险或验证缺口时保留 has_unresolved=true
+            - 第 2 轮起复用同一评审子会话仅核验增量修复 diff 与待核销问题；发现已证实缺陷、回归风险或验证缺口时保留 has_unresolved=true
           skills:
             - name: blast-radius
               instruction: |
-                在独立视角下排查本轮净修复在 diff 之外的隐蔽影响面，针对最关键的安全前提用实跑脚本或命令验证，不接受口头断言。
+                在独立视角下排查本轮净修复在 diff 之外的隐蔽影响面，针对最关键的安全前提用实跑脚本或命令验证，不接受口头断言（与 code-review 共用同一只读子会话；第 2 轮复用同一子会话仅核验修复增量）。
             - name: code-review
               instruction: |
                 对本轮净修复执行严格只读快照评审，核查是否真正解决根因、是否引入回归或测试假绿，如实报告已证实缺陷与验证缺口。

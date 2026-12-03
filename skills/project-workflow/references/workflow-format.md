@@ -18,6 +18,7 @@
 | `step` | `outputs` | 可选（推荐），非空字符串列表，声明本阶段必须产出的具体交付物 |
 | `step` | `done_criteria` | 可选（推荐），非空字符串列表，声明本阶段完成前必须核验通过的具体判据 |
 | `step` | `context` | 可选，枚举 `shared`（默认）或 `isolated`（仅允许用于普通技能步；循环步由内部子步各自声明） |
+| `step` | `session` | 可选，枚举 `reuse`（循环内 `isolated` 默认：首轮创建、后续轮次复用同一独立子会话做增量复核）或 `fresh`（每轮重建）；**仅允许用于 `loop.steps` 内且声明了 `context: isolated` 的子步** |
 | `step` | `when` | 可选，省略表示到达该步时无条件执行 |
 | `step` | `confirm` | 可选，人工确认门禁，枚举 `before`（执行前确认）或 `after`（产出后确认） |
 | `step` | `confirm_prompt` | 可选，非空人工确认提示文本（仅当同步声明了 `confirm` 时允许） |
@@ -25,7 +26,7 @@
 | `step` | `loop` | 与 `skills` 二选一互斥；仅顶层步骤允许（禁止嵌套循环），结构化有界循环块 |
 | `loop` | `max_iterations` | 必需，整数 `1`～`5`（不接受布尔值或超出上限） |
 | `loop` | `until` | 必需，条件表达式，仅允许引用本 `loop.steps` 内定义的子步 `id` |
-| `loop` | `steps` | 必需，非空有序普通技能步列表（子步 `when` 仅引用本循环内更早的子步，可声明 `goal`/`outputs`/`done_criteria`/`context`） |
+| `loop` | `steps` | 必需，非空有序普通技能步列表（子步 `when` 仅引用本循环内更早的子步，可声明 `goal`/`outputs`/`done_criteria`/`context`/`session`） |
 | `skills` 项 | `name` | 必需，环境可用 Skill 标识符（小写字母/数字/连字符，允许单层 `plugin:skill` 命名空间，禁止写文件路径） |
 | `skills` 项 | `instruction` | 必需，非空阶段边界说明（推荐多行字面量块 `\|`）；用于限定输入、范围与落位，**不替代目标 Skill 的 `SKILL.md` 与模板** |
 
@@ -54,7 +55,7 @@ steps:
     name: 评审与有界修复循环
     goal: 在独立视角下核查改动并收敛已证实缺陷。
     loop:
-      max_iterations: 3
+      max_iterations: 2
       until:
         step: review
         field: has_unresolved
@@ -62,6 +63,7 @@ steps:
       steps:
         - id: review
           context: isolated
+          session: reuse
           done_criteria:
             - 逐项核查正确性、规范符合性与验证有效性
           skills:

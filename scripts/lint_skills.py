@@ -220,7 +220,7 @@ def escapes_skill_package(md_path: Path, local_part: str, owner_skill: Path) -> 
 def lint_forbidden_tokens_and_links(errors: list[str], root: Path = ROOT) -> None:
     root_resolved = root.resolve()
     skills_root = (root_resolved / "skills").resolve()
-    excluded_parts = {".git", ".cache", "__pycache__", ".venv"}
+    excluded_parts = {".git", ".cache", "__pycache__", ".venv", ".DS_Store"}
     all_files = sorted(
         p for p in root_resolved.rglob("*")
         if p.is_file() and not (set(p.relative_to(root_resolved).parts) & excluded_parts)
@@ -410,6 +410,7 @@ def test_check_docs(errors: list[str]) -> None:
 
 def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
+    allowed_external_skills = allowed_pstack_skills | {"write-notes-like-deepseek"}
     expected_workflows = {
         "docs-init.yml": (
             ["bootstrap", "author_initial_docs", "verify_init"],
@@ -454,9 +455,14 @@ def test_check_workflow(errors: list[str]) -> None:
             ["how", "why", "tdd", "blast-radius", "code-review", "system-reference", "project-docs"],
             True,
         ),
+        "optimize-pstack.yml": (
+            ["analyze_and_plan", "implement_with_tdd", "review_and_fix", "sync_docs"],
+            ["how", "architect", "write-notes-like-deepseek", "tdd", "code-simplification", "blast-radius", "code-review", "system-reference", "project-docs"],
+            True,
+        ),
         "feature-dev-pstack.yml": (
-            ["explore_and_design", "architect_and_implement", "review_and_fix", "deliver_docs"],
-            ["how", "system-design", "architect", "blast-radius", "code-review", "system-reference", "project-docs"],
+            ["explore_and_design", "implement_with_tdd", "review_and_fix", "deliver_docs"],
+            ["how", "system-design", "write-notes-like-deepseek", "architect", "tdd", "blast-radius", "code-review", "system-reference", "project-docs"],
             True,
         ),
     }
@@ -488,7 +494,7 @@ def test_check_workflow(errors: list[str]) -> None:
                     errors.append(f"{filename} unexpected steps: {steps}")
                 if skills != exp_skills:
                     errors.append(f"{filename} unexpected skills: {skills}")
-            allowed = repo_skills | (allowed_pstack_skills if allow_external else set())
+            allowed = repo_skills | (allowed_external_skills if allow_external else set())
             unknown_skills = [s for s in skills if s not in allowed]
             if unknown_skills:
                 errors.append(f"{filename} references disallowed or unknown skill(s): {unknown_skills}")
@@ -578,6 +584,7 @@ steps:
       steps:
         - id: review
           context: isolated
+          session: reuse
           done_criteria:
             - Report all verified defects
           skills:
@@ -588,6 +595,22 @@ steps:
           skills:
             - name: code-simplification
               instruction: Fix findings.
+""",
+        "loop_session_fresh": """
+version: 2
+name: loop-session-fresh
+steps:
+  - id: fix_loop
+    loop:
+      max_iterations: 2
+      until: {step: review, field: has_unresolved, equals: false}
+      steps:
+        - id: review
+          context: isolated
+          session: fresh
+          skills:
+            - name: code-review
+              instruction: Review diff fresh.
 """,
         "pretty_json": json.dumps(
             {
@@ -651,6 +674,10 @@ steps:
         ("loop until referencing outer step", "version: 2\nname: a\nsteps:\n  - id: prep\n    skills:\n      - name: x\n        instruction: y\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: prep, field: status, equals: completed}\n      steps:\n        - id: r\n          skills:\n            - name: x\n              instruction: y\n"),
         ("loop inner id collides with outer step", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: done, field: status, equals: completed}\n      steps:\n        - id: done\n          skills:\n            - name: x\n              instruction: y\n  - id: done\n    skills:\n      - name: x\n        instruction: y\n"),
         ("loop inner forward ref", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r2, field: status, equals: completed}\n      steps:\n        - id: r1\n          when: {step: r2, field: changed, equals: true}\n          skills:\n            - name: x\n              instruction: y\n        - id: r2\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("session outside loop rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    context: isolated\n    session: reuse\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("session on loop container rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    session: reuse\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          context: isolated\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("session without isolated context rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          context: shared\n          session: reuse\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("invalid session value rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          context: isolated\n          session: sticky\n          skills:\n            - name: x\n              instruction: y\n"),
     ]
     for label, bad_yaml in invalid_cases:
         try:
@@ -670,12 +697,17 @@ steps:
         missing_repo_skills = sorted(repo_skills - set(cat_skills))
         if missing_repo_skills:
             errors.append(f"assets/skills.yml missing repo skill(s): {missing_repo_skills}")
-        missing_pstack_skills = sorted(allowed_pstack_skills - set(cat_skills))
-        if missing_pstack_skills:
-            errors.append(f"assets/skills.yml missing pstack workflow skill(s): {missing_pstack_skills}")
+        missing_external_skills = sorted(allowed_external_skills - set(cat_skills))
+        if missing_external_skills:
+            errors.append(f"assets/skills.yml missing external workflow skill(s): {missing_external_skills}")
         for pskill in sorted(allowed_pstack_skills & set(cat_skills)):
             if cat_skills[pskill]["source"] != "backnotprop/pstack":
                 errors.append(f"assets/skills.yml {pskill} expected source backnotprop/pstack, got {cat_skills[pskill]['source']}")
+        if "write-notes-like-deepseek" in cat_skills and cat_skills["write-notes-like-deepseek"]["source"] != "czm15053/write-notes-like-deepseek":
+            errors.append(
+                f"assets/skills.yml write-notes-like-deepseek expected source czm15053/write-notes-like-deepseek, "
+                f"got {cat_skills['write-notes-like-deepseek']['source']}"
+            )
         # Zero-zombie guard: every external skill registered in assets/skills.yml must either be
         # used in a built-in workflow or documented in project-workflow/references/skill-registry.md.
         workflow_used_skills = {
@@ -738,7 +770,7 @@ steps:
 
     # All built-in pstack workflows must resolve completely via built-in catalog with zero unknown skills.
     with tempfile.TemporaryDirectory() as empty_tmp:
-        for pstack_wf in ("bug-fix-pstack.yml", "feature-dev-pstack.yml"):
+        for pstack_wf in ("bug-fix-pstack.yml", "optimize-pstack.yml", "feature-dev-pstack.yml"):
             p_proc = subprocess.run(
                 [
                     sys.executable,
@@ -949,7 +981,7 @@ def lint_atomic_skill_external_isolation(errors: list[str], root: Path = ROOT) -
         (name, re.compile(rf"`{re.escape(name)}`"))
         for name in external_workflow_skills
     ]
-    excluded_parts = {".git", ".cache", "__pycache__", ".venv"}
+    excluded_parts = {".git", ".cache", "__pycache__", ".venv", ".DS_Store"}
     for skill_dir in sorted(p for p in skills_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if skill_dir.name == "project-workflow":
             continue

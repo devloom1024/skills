@@ -23,6 +23,7 @@ SHELL_UNSAFE = re.compile(r'[\s;&|$`()<>\'\"\\]')
 FIELDS = {'status', 'changed', 'has_findings', 'has_unresolved'}
 STATUSES = {'completed', 'skipped', 'blocked', 'failed'}
 CONTEXTS = {'shared', 'isolated'}
+SESSIONS = {'reuse', 'fresh'}
 CONFIRM_MODES = {'before', 'after'}
 MAX_LOOP_ITERATIONS = 5
 INSTALL_MODES = {'single', 'all'}
@@ -116,7 +117,7 @@ def _validate_skills(skills, where, skill_names):
 
 
 def _validate_step(step, where, previous, skill_names, allow_loop=True, forbidden_ids=None, outer_step_ids=None):
-    allowed = {'id', 'name', 'goal', 'outputs', 'done_criteria', 'context', 'when', 'confirm', 'confirm_prompt', 'skills'}
+    allowed = {'id', 'name', 'goal', 'outputs', 'done_criteria', 'context', 'session', 'when', 'confirm', 'confirm_prompt', 'skills'}
     if allow_loop:
         allowed.add('loop')
     mapping(step, allowed, {'id'}, where)
@@ -153,11 +154,20 @@ def _validate_step(step, where, previous, skill_names, allow_loop=True, forbidde
         if 'context' in step:
             require(isinstance(step['context'], str) and step['context'] in CONTEXTS,
                     f'{where}.context: expected shared or isolated')
+        if 'session' in step:
+            require(not allow_loop,
+                    f'{where}.session: only supported on isolated steps inside a loop')
+            require(step.get('context') == 'isolated',
+                    f'{where}.session: requires context: isolated')
+            require(isinstance(step['session'], str) and step['session'] in SESSIONS,
+                    f'{where}.session: expected reuse or fresh')
         _validate_skills(step['skills'], f'{where}.skills', skill_names)
         return
 
     require('context' not in step,
             f'{where}.context: loop step cannot set context; declare context on inner steps instead')
+    require('session' not in step,
+            f'{where}.session: loop step cannot set session; declare session on isolated inner steps instead')
     loop = step['loop']
     loop_where = f'{where}.loop'
     mapping(loop, {'max_iterations', 'until', 'steps'}, {'max_iterations', 'until', 'steps'}, loop_where)
