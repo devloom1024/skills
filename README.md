@@ -9,7 +9,7 @@
 | Skill | 介绍 |
 | --- | --- |
 | [project-docs](skills/project-docs/SKILL.md) | 定义项目文档目录协议、五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
-| [project-workflow](skills/project-workflow/SKILL.md) | 按 YAML 工作流串联多个内外部 Skill，支持三值条件路由、关键节点人工确认门禁（`confirm`）、结构化有界评审修复循环（`loop`）、独立子会话评审，以及结合 `skills-lock.json` 与内置来源清单的外部 Skill 预检与授权安装（内置 3 条纯本仓流与 2 条联动 `pstack` 研发流）。 |
+| [project-workflow](skills/project-workflow/SKILL.md) | 按 YAML 工作流串联多个内外部 Skill，支持三值条件路由、关键节点人工确认门禁（`confirm`）、结构化有界评审修复循环（`loop`）、独立子会话评审，以及结合 `skills-lock.json` 与内置来源清单的外部 Skill 预检与授权安装（内置 6 条纯本仓流：`docs-init`、`docs-migrate`、`docs-audit`、`code-cleanup`、`pr-delivery`、`incident-to-standards`，以及 2 条联动 `pstack` 研发流）。 |
 
 ### 文档内容域（按研发阶段与单一真相源分工）
 
@@ -28,12 +28,14 @@
 | [code-simplification](skills/code-simplification/SKILL.md) | 依据实际调用与净维护成本识别简化机会，保护公开契约，在授权范围内实施并验证。 |
 | [code-review](skills/code-review/SKILL.md) | 默认严格只读的快照代码评审，报告有确凿证据的缺陷、规范不符合、验证缺口与设计建议。 |
 
-## 可选外部 Skill 搭配（协议适配器，非前置依赖）
+## 可选外部 Skill 搭配（统一收口于 `project-workflow`，非前置依赖）
 
-各 Skill 均可离线独立运行；若目标环境已安装以下外部 Skill，可按适配器约定无缝协同：
+**推荐从基础功能起步**：本仓全部 8 个原子 Skill 均零 `pstack` 外部耦合，6 条纯本仓工作流（文档治理：`docs-init`、`docs-migrate`、`docs-audit`；质量与复盘：`code-cleanup`、`pr-delivery`、`incident-to-standards`）均**零外部依赖、开箱即用**；外部 `pstack` Skill 统一由 `project-workflow` 管理来源清单与按需授权安装，不会强塞进原子 Skill 或全量预装：
 
-- **决策记录**：`write-notes-like-deepseek`（与 `project-docs`、`system-design` 协同，缺失时支持复用既有 ADR 或项目内轻量 ADR）。
-- **可选 `pstack` 专项补位**：`how` / `why`（代码走查与历史考古）、`architect` / `arena`（复杂接口定形与方案竞比）、`create-verification-skill`（生成项目专属运行验证 Skill）、`correct`（把规范升级为 lint/CI 门禁）、`blast-radius` / `interrogate`（高危变更实跑影响分析与对抗评审）、`unslop`（文档去套话）。
+- **决策记录（目录协议适配器）**：`write-notes-like-deepseek`（在 `project-docs` 中可选接入，缺失时优先复用既有 ADR 或回退项目内自包含轻量 ADR）。
+- **可选 `pstack` 专项补位**（来自 `backnotprop/pstack`，统一在 `project-workflow` 中编排或定制选用）：
+  - 研发流核心补位：`how` / `why`（代码走查与历史考古）、`tdd`（测试驱动复现修复）、`architect`（接口定形与实现）、`blast-radius`（高危变更实跑影响分析）；
+  - 定制工作流按需扩展：`sharpen`（需求去歧义）、`statechart`（复杂状态机建模）、`arena`（方案竞比）、`benchmark-checklist`（性能基准核验）、`create-verification-skill` / `maintain-verification-skill`（生成与维护项目专属运行验证 Skill）、`correct`（把规范升级为 lint/CI 门禁）、`interrogate`（对抗评审）、`unslop`（文档去套话）。
 
 ## 安装
 

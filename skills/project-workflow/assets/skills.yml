@@ -29,7 +29,7 @@ skills:
     source: devloom1024/skills
     description: 默认只读的快照代码评审
 
-  # pstack 外部专项 Skill（用于 bug-fix-pstack / feature-dev-pstack 及可选增强适配器）
+  # pstack 核心联动 Skill（仅在运行 bug-fix-pstack / feature-dev-pstack 时按需解析）
   how:
     source: backnotprop/pstack
     description: pstack 只读代码运行流与调用链追踪
@@ -45,12 +45,26 @@ skills:
   blast-radius:
     source: backnotprop/pstack
     description: pstack 改动爆炸半径实跑验证
+
+  # pstack 按需可选专项 Skill（不主动安装，仅在自定义工作流或对应专项场景用到时解析）
+  sharpen:
+    source: backnotprop/pstack
+    description: pstack 模糊需求去歧义与验收边界收敛
+  statechart:
+    source: backnotprop/pstack
+    description: pstack 复杂状态机建模与非法状态转移排查
   arena:
     source: backnotprop/pstack
     description: pstack 多方案并跑竞比
+  benchmark-checklist:
+    source: backnotprop/pstack
+    description: pstack 性能基准与压测严谨核验
   create-verification-skill:
     source: backnotprop/pstack
     description: pstack 生成项目专属应用运行验证 Skill
+  maintain-verification-skill:
+    source: backnotprop/pstack
+    description: pstack 随代码演进校准既有项目专属运行验证 Skill
   correct:
     source: backnotprop/pstack
     description: pstack 将规范升级为自动化 lint/CI 门禁

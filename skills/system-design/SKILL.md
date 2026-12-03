@@ -24,12 +24,6 @@ description: >-
 - **HTTP OpenAPI 模块化契约**（仅涉及对外或跨服务 HTTP OpenAPI 时读取）：[HTTP API 契约](references/api-contract.md)
 - **最小文档骨架**：[目标设计模板](assets/templates/design-doc.md)
 
-## 可选外部增强（协议适配器，非前置依赖）
-
-- **现状与历史摸底**：环境已安装 `how` / `why` 时，可先调用其查明现有系统运行流与历史约束，否则直接读取源码与提交记录核实。
-- **接口定形与方案竞比**：跨复杂边界定类型与签名时，若环境可用 `architect` 或 `arena`，可按需联动细化边界或对比多套方案，再收敛为正式设计文档。
-- **长期架构选型沉淀**：重大取舍按项目既有 ADR、已安装的外部 Notes Skill（如 `write-notes-like-deepseek`）或项目内轻量决策目录记录。
-
 ## 执行流程
 
 1. **确认落位与只读授权**：若目标项目存在 `docs/AGENTS.md` 或既有设计目录，遵循其路径、语种与导航约定；否则默认落位 `docs/design/`。区分只读方案评审与授权写盘，简单局部改动不为凑形式强建设计文档。

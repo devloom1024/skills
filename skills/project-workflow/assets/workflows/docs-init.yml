@@ -1,0 +1,42 @@
+version: 1
+name: docs-init
+description: 纯本仓项目文档初始化闭环：先建立最小 AGENTS.md、导航骨架、决策记录协议与 check_docs.py 检查入口，经人工确认后按项目实际源码与工具链补写初始系统现状与开发测试指南，最后验收导航与体检（仅依赖 project-docs、system-reference 与 project-guides）。
+
+steps:
+  - id: bootstrap
+    name: 建立最小文档治理骨架与检查入口
+    confirm: after
+    confirm_prompt: 请确认初始化后的 AGENTS.md 边界、决策记录协议与检查预算；若仅需最小骨架可在此结束，确认后将按现有源码与工具链补齐初始现状参考与开发测试指南。
+    skills:
+      - name: project-docs
+        instruction: |
+          按初始化建制场景盘点项目真实起点，建立最小根/子树 AGENTS.md、docs/AGENTS.md、根 README.md 与 docs/README.md 导航骨架（不为凑齐目录预建空子目录）。
+          确定项目决策记录协议（复用既有 ADR、可选接入外部 Notes 或落地轻量 ADR），并复用或交付 scripts/check_docs.py 与 docs/doc-rules.json。
+          只读请求下仅输出初始化方案不修改文件。
+
+  - id: author_initial_docs
+    name: 按需补写初始现状参考与开发测试指南
+    when:
+      all:
+        - {step: bootstrap, field: status, equals: completed}
+        - {step: bootstrap, field: has_unresolved, equals: false}
+    skills:
+      - name: system-reference
+        instruction: |
+          若仓库已有真实源码，对照源码核实后起草最小 docs/architecture.md 与核心模块说明；纯空项目尚无源码时跳过正文编写并明确说明。
+          严禁把尚未实现的目标设计写进现状参考。
+      - name: project-guides
+        instruction: |
+          核实项目真实构建、启动与测试命令后起草最小 docs/development.md 与 docs/testing.md；尚无可执行工具链或命令未经验证时如实标注未验证边界或跳过。
+
+  - id: verify_init
+    name: 导航可达性核验与初始化体检
+    when:
+      step: author_initial_docs
+      field: status
+      equals: completed
+    skills:
+      - name: project-docs
+        instruction: |
+          核对从根 README.md 与 AGENTS.md 到所有新建文档及决策入口的导航可达性，确保无孤立页与模板占位符残留。
+          运行项目内 check_docs.py 体检，报告最终采用状态（未采用 / 部分采用 / 已采用）及尚未建立的文档类别。

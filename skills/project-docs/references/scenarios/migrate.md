@@ -26,7 +26,7 @@
 | 已实现的旧设计稿 | 核对源码将稳定现状迁入 `system-reference` 与正式契约；有追溯价值的原稿标为 `implemented` 移入 `docs/design/archive/`，无额外价值则删除 | `system-design` + `system-reference` |
 | 系统架构、子系统与模块说明 | 核对真实源码后迁入 `docs/architecture.md`、`docs/subsystems/` 与模块 `README.md` | `system-reference` |
 | 环境、测试、操作与用户指南 | 核实真实命令与界面后归入 `docs/development.md`、`docs/testing.md`、`docs/cookbook/` 或 `docs/user/` | `project-guides` |
-| 长期取舍理由与被否方案 | 迁入项目选定的决策记录体系（见 [Skill 插槽与外部适配](../core/adapters.md)），不虚构历史争论 | 项目既有 ADR / `write-notes-like-deepseek` |
+| 长期取舍理由与被否方案 | 迁入项目选定的决策记录体系（见 [Skill 插槽与决策记录适配](../core/adapters.md)），不虚构历史争论 | 项目既有 ADR / `write-notes-like-deepseek` |
 | 真实事故材料 | 有据可查的事件迁入 `docs/postmortem/`；现行防错规则同步至 `docs/standards/` 或 `AGENTS.md` | `incident-postmortem` |
 | 已完成执行计划、任务板、过程流水账与过期快照 | 提取仍有效的事实、已知限制与决策理由归位后，删除过程流水账 | 本 Skill |
 | CHANGELOG、许可证与外部承诺路径 | 保留真实历史时间线与原始路径语义；确需保留原位的外部稳定入口记录合法例外依据，不双处维护正文 | 本 Skill |

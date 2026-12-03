@@ -26,10 +26,6 @@ description: >-
 - **规范组织、防错模式与代码正反例范例**：[项目开发与评审规范指南](references/standards-guide.md)
 - **极简手册条目骨架**：[可检验规范条款模板](assets/templates/standard-rule.md)
 
-## 可选外部增强（协议适配器，非前置依赖）
-
-- **把重复纠错升级为结构化门禁**：当规则源自 Agent 或开发者反复犯错时，若环境已安装 `correct`，优先联动其按“架构 → 类型 → Lint/CI → 测试 → 文档”顺序将约束编码进仓库，再用本 Skill 在 `docs/standards/` 记录原因、例外与检查入口。
-
 ## 执行流程
 
 1. **核实政策来源与工具边界**：仅收录来自用户明确指令、团队既有约定、源码硬约束、已采纳决策或真实事故复盘的要求；不将个人偏好或外部模板自动升级为项目政策。缩进、排序、简单语法等可由 Formatter/Linter 强制的风格直接配置工具，不手写进规范文档。遵循目标项目既有目录（默认 `docs/standards/`，防错规则归 `docs/standards/defensive-patterns/`）。

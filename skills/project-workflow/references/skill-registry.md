@@ -45,3 +45,19 @@
    - 安装完成后**必须重新运行 `--resolve --json`**，确认 `missing_installable` 与 `missing_unknown` 均清零（退出码 `0`）。
    - **先完成依赖安装，再记录工作区起点**：项目级安装产生的 `.agents/skills/`、宿主软链与 `skills-lock.json` 属于前置环境准备，不得混入后续 workflow 步骤的 `changed` 判定；最终报告应单独列出本轮前置安装的 Skill 及其安装范围。
    - 进入 `context: isolated` 子会话时，将已解析的 `SKILL.md` 路径一并写入子 Agent 的客观输入包，避免子会话因索引缓存未刷新或全局目录受沙箱限制而找不到刚安装的 Skill。
+
+## 定制工作流按需选用外部 Skill 参考表
+
+内置的 6 条纯本仓工作流均零外部依赖；2 条核心 `pstack` 研发流（`bug-fix-pstack`、`feature-dev-pstack`）已内置 `how`、`why`、`tdd`、`architect`、`blast-radius`。以下已登记在 [assets/skills.yml](../assets/skills.yml) 中的可选外部 Skill **不强塞进默认工作流**，仅在使用本 Skill 为目标项目编写或扩展定制工作流、且确实命中对应场景时按需引入（写入 YAML 后即可由 `--resolve` 自动解析来源）：
+
+| 定制场景 | 建议引入的外部 Skill | 典型编排位置与协同方式 |
+| --- | --- | --- |
+| 需求描述模糊、缺乏明确边界 | `sharpen` | 放在 `system-design` 之前，先收敛范围与验收边界，再配合 `confirm: after` 拍板 |
+| 复杂状态机或协议流转设计 | `statechart` | 与 `system-design` 同阶段联动，梳理合法状态转移与异常边界 |
+| 高风险架构选型多方案竞比 | `arena` | 放在 `system-design` 或 `architect` 之前，并跑对比多套候选方案 |
+| 高危变更对抗压力评审 | `interrogate` | 放入 `context: isolated` 评审步，与 `blast-radius` / `code-review` 联合筛出实证缺陷 |
+| 性能优化与压测基准核验 | `benchmark-checklist` | 放在优化前定基线（`confirm: after`）及优化后复测循环中，防止样本失真或假优化 |
+| 事故教训/规范升级为自动门禁 | `correct` | 接在 `engineering-standards` 之后，将重复踩坑规则直接编码进 lint / CI 门禁 |
+| 缺少或需校准端到端应用验证入口 | `create-verification-skill`、`maintain-verification-skill` | 作为独立一次性建制或周期校准步，为项目生成/更新专属 `verify-*` Skill |
+| 长篇现状文档或操作指南去套话 | `unslop` | 放在 `system-reference` / `project-guides` 终稿前的可选润色步 |
+| 显式串联外部决策记录（Notes） | `write-notes-like-deepseek` | 仅当项目已明确采用外部 Notes 体系且希望在流程中显式记档时引入（否则沿用 `project-docs` 默认 ADR 协议） |

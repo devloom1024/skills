@@ -28,7 +28,7 @@ description: >-
 
 | 实际状态或任务 | 一跳进入的场景流程 | 核心交付 |
 |---|---|---|
-| 尚无成体系文档，或从零启动新项目 | [初始化建制](references/scenarios/initialize.md) | 最小 `AGENTS.md` 与 `docs/AGENTS.md`、导航骨架、检查脚本与外部适配器接入 |
+| 尚无成体系文档，或从零启动新项目 | [初始化建制](references/scenarios/initialize.md) | 最小 `AGENTS.md` 与 `docs/AGENTS.md`、导航骨架、检查脚本与决策记录协议 |
 | 已有文档尚未收敛，或仍残留旧文档树 | [旧文档迁移](references/scenarios/migrate.md) | 盘点映射、信息归位、引用与消费者修复、旧位置归档或清理 |
 | 已采用项目的归档收尾、预算维护与漂移审计 | [治理与漂移审计](references/scenarios/audit.md) | 导航可达性修复、设计归档核验、预算维护与 `check_docs.py` 体检报告 |
 
@@ -37,13 +37,13 @@ description: >-
 - **目录骨架与归属总览**：[目录与导航总览](references/core/overview.md)
 - **常驻指令与模板**：[AGENTS 规范](references/core/agents.md) · [根指令模板](assets/templates/root-agents.md) · [文档规则模板](assets/templates/docs-agents.md)
 - **通用表达基线**：[写作风格与表达规范](references/core/writing-style.md)（起草 `AGENTS.md` 或校准全局文档文体与力度词时按需读取）
-- **内容与外部 Skill 适配器**：[Skill 插槽与外部适配](references/core/adapters.md)（接入决策记录、应用验证或路由专项内容 Skill 时按需读取）
+- **内容插槽与决策记录适配**：[Skill 插槽与决策记录适配](references/core/adapters.md)（确定决策记录协议或路由本仓专项内容 Skill 时按需读取）
 - **自动检查与篇幅预算**：[文档检查器接入](references/core/check-docs.md)
 
 ## 执行纪律
 
 1. **先判边界与授权**：定位项目根目录、当前 `AGENTS.md` 与授权范围；只读审计请求不修改文件，局部开发不擅自发起全仓文档重写。
-2. **严守容器职责**：核对五类所有者归属、导航可达性、设计归档状态与 `docs/doc-rules.json` 预算；涉及大段设计论证、系统参考、规范条款、教程或复盘正文撰写时，按 [Skill 插槽与外部适配](references/core/adapters.md) 路由至对应专项 Skill。
+2. **严守容器职责**：核对五类所有者归属、导航可达性、设计归档状态与 `docs/doc-rules.json` 预算；涉及大段设计论证、系统参考、规范条款、教程或复盘正文撰写时，按 [Skill 插槽与决策记录适配](references/core/adapters.md) 路由至对应专项 Skill。
 3. **运行项目内检查**：目标项目无等效检查工具时交付 `scripts/check_docs.py` 与 `docs/doc-rules.json`；临时只读审计可直接运行本 Skill 自带脚本：
    ```sh
    python3 scripts/check_docs.py . --config docs/doc-rules.json --json

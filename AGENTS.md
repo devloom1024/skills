@@ -14,7 +14,9 @@
 ## 配套脚本与外部依赖规范
 
 - **零依赖标准库基线**：`skills/*/scripts/` 下的所有 Python 脚本必须支持 **Python 3.10+ 纯标准库直接运行**（只读、无隐式联网）；若支持第三方库增强（如 `PyYAML`），缺失时必须平滑回退到标准库实现，不得因未建虚拟环境而直接失败。
-- **可移植与解耦**：目标项目交付脚本统一使用一致文件名（如 `scripts/check_docs.py`）；对外部第三方 Skill（如决策记录工具或 `pstack` 专项 Skill）采用协议适配器模式，提供项目内自包含兜底，不强绑单一外部仓库。
+- **原子 Skill 与外部编排分层解耦**：除 `project-workflow` 外，其余原子 Skill（`project-docs`、5 个文档内容域、`code-simplification`、`code-review`）必须保持零 `pstack` 外部依赖耦合，确保单个 Skill 可离线纯粹运行；仅 `project-docs` 保留决策记录（ADR / Notes）目录协议适配器并提供项目内轻量 ADR 兜底。
+- **外部 Skill 统一收口与零僵尸项**：所有外部研发 Skill（如 `pstack`）的来源清单、按需选用说明与预检授权安装统一收口在 `project-workflow`（`assets/skills.yml` 与 `references/skill-registry.md`），不散落到原子 Skill 中；在 `assets/skills.yml` 登记的每个外部 Skill 都必须被至少一条内置工作流引用或在 `skill-registry.md` 中写明定制激活场景，由 `scripts/lint_skills.py` 自动校验。
+- **可移植与交付一致**：目标项目交付脚本统一使用一致文件名（如 `scripts/check_docs.py`），不强绑单一外部仓库。
 
 ## 修改后验证
 

@@ -411,6 +411,21 @@ def test_check_docs(errors: list[str]) -> None:
 def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
     expected_workflows = {
+        "docs-init.yml": (
+            ["bootstrap", "author_initial_docs", "verify_init"],
+            ["project-docs", "system-reference", "project-guides"],
+            False,
+        ),
+        "docs-migrate.yml": (
+            ["inventory_and_plan", "migrate_content", "finalize_and_audit"],
+            ["project-docs", "system-design", "system-reference", "engineering-standards", "project-guides"],
+            False,
+        ),
+        "docs-audit.yml": (
+            ["audit", "fix_and_recheck"],
+            ["project-docs", "system-reference", "project-guides", "engineering-standards", "system-design"],
+            False,
+        ),
         "code-cleanup.yml": (
             ["simplify", "review_and_fix"],
             ["code-simplification", "code-review"],
@@ -633,6 +648,22 @@ steps:
         for pskill in sorted(allowed_pstack_skills & set(cat_skills)):
             if cat_skills[pskill]["source"] != "backnotprop/pstack":
                 errors.append(f"assets/skills.yml {pskill} expected source backnotprop/pstack, got {cat_skills[pskill]['source']}")
+        # Zero-zombie guard: every external skill registered in assets/skills.yml must either be
+        # used in a built-in workflow or documented in project-workflow/references/skill-registry.md.
+        workflow_used_skills = {
+            s
+            for _, exp_skills, _ in expected_workflows.values()
+            for s in exp_skills
+        }
+        registry_doc = (SKILLS_DIR / "project-workflow/references/skill-registry.md").read_text(encoding="utf-8")
+        for name, info in cat_skills.items():
+            if info["source"] == "devloom1024/skills":
+                continue
+            if name not in workflow_used_skills and f"`{name}`" not in registry_doc:
+                errors.append(
+                    f"assets/skills.yml zombie external skill {name!r}: not used in built-in workflows "
+                    "and not documented in project-workflow/references/skill-registry.md"
+                )
     except Exception as exc:  # noqa: BLE001
         errors.append(f"assets/skills.yml validation failed: {exc}")
 
@@ -869,11 +900,77 @@ steps:
             errors.append(f"check_workflow --resolve after install expected rc=0 & ready=True: {ready_proc.returncode} {ready_proc.stdout}")
 
 
+def lint_atomic_skill_external_isolation(errors: list[str], root: Path = ROOT) -> None:
+    """Ensure atomic skills (all skills except project-workflow) stay decoupled from external workflow skills."""
+    skills_dir = root / "skills"
+    catalog_path = skills_dir / "project-workflow/assets/skills.yml"
+    if not catalog_path.is_file():
+        return
+    cat_skills = check_workflow.validate_catalog(
+        check_workflow.load_yaml(catalog_path.read_text(encoding="utf-8"), force_stdlib=True)
+    )
+    # Only project-docs is allowed to reference the ADR/Notes adapter (write-notes-like-deepseek);
+    # all other external workflow skills (such as pstack) belong exclusively in project-workflow.
+    external_workflow_skills = sorted(
+        name
+        for name, info in cat_skills.items()
+        if info["source"] != "devloom1024/skills" and name != "write-notes-like-deepseek"
+    )
+    pstack_re = re.compile(r"\bpstack\b", re.IGNORECASE)
+    skill_token_res = [
+        (name, re.compile(rf"`{re.escape(name)}`"))
+        for name in external_workflow_skills
+    ]
+    excluded_parts = {".git", ".cache", "__pycache__", ".venv"}
+    for skill_dir in sorted(p for p in skills_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        if skill_dir.name == "project-workflow":
+            continue
+        for path in sorted(skill_dir.rglob("*")):
+            if not path.is_file() or (set(path.relative_to(root).parts) & excluded_parts):
+                continue
+            if path.suffix.lower() not in {".md", ".yml", ".yaml"}:
+                continue
+            rel = path.relative_to(root)
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if pstack_re.search(line):
+                    errors.append(
+                        f"{rel}:{lineno}: atomic skill must not couple to external workflow suite 'pstack' "
+                        "(keep external workflow skills inside project-workflow)"
+                    )
+                for ext_name, token_re in skill_token_res:
+                    if token_re.search(line):
+                        errors.append(
+                            f"{rel}:{lineno}: atomic skill must not reference external workflow skill `{ext_name}` "
+                            "(keep external workflow skills inside project-workflow)"
+                        )
+
+
+def test_atomic_skill_external_isolation(errors: list[str]) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp).resolve()
+        (repo / "skills/project-workflow/assets").mkdir(parents=True)
+        (repo / "skills/project-workflow/assets/skills.yml").write_text(
+            "version: 1\nskills:\n  correct:\n    source: backnotprop/pstack\n  write-notes-like-deepseek:\n    source: czm15053/write-notes-like-deepseek\n",
+            encoding="utf-8",
+        )
+        (repo / "skills/demo-atomic").mkdir(parents=True)
+        (repo / "skills/demo-atomic/SKILL.md").write_text(
+            "# Demo\n\nUse `write-notes-like-deepseek` if needed.\nAlso call `correct` from pstack.\n",
+            encoding="utf-8",
+        )
+        found: list[str] = []
+        lint_atomic_skill_external_isolation(found, root=repo)
+        if len(found) != 2 or not any("`correct`" in err for err in found) or not any("'pstack'" in err for err in found):
+            errors.append(f"test_atomic_skill_external_isolation mismatch: got {found}")
+
+
 def main() -> int:
     errors: list[str] = []
     skill_count = lint_skill_packages(errors)
     lint_forbidden_tokens_and_links(errors)
+    lint_atomic_skill_external_isolation(errors)
     test_cross_skill_isolation(errors)
+    test_atomic_skill_external_isolation(errors)
     test_check_docs(errors)
     test_check_workflow(errors)
 
@@ -885,7 +982,7 @@ def main() -> int:
 
     print(
         f"OK: All {skill_count} skills, frontmatter, openai.yaml files, links/anchors, "
-        "cross-skill isolation, leak guards, and validator unit tests passed."
+        "cross-skill isolation, atomic external isolation, leak guards, and validator unit tests passed."
     )
     return 0
 

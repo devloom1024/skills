@@ -37,8 +37,10 @@ description: >-
 ## 编写与内置工作流
 
 编写工作流时按实际需求选择或裁剪示例，内置外部 Skill 来源统一维护在 [skills.yml](assets/skills.yml)（目标项目级依赖由 `skills-lock.json` 原生跟踪，无需额外自建登记文件），不强塞无关治理环节：
-- **纯本仓工作流（零外部依赖）**：[代码简化闭环](assets/workflows/code-cleanup.yml) · [PR 交付收尾](assets/workflows/pr-delivery.yml) · [事故复盘沉淀规范](assets/workflows/incident-to-standards.yml)
+- **纯本仓文档治理流（零外部依赖）**：[项目文档初始化](assets/workflows/docs-init.yml) · [旧文档迁移收敛](assets/workflows/docs-migrate.yml) · [文档漂移审计修复](assets/workflows/docs-audit.yml)
+- **纯本仓质量与复盘流（零外部依赖）**：[代码简化闭环](assets/workflows/code-cleanup.yml) · [PR 交付收尾](assets/workflows/pr-delivery.yml) · [事故复盘沉淀规范](assets/workflows/incident-to-standards.yml)
 - **联动 `pstack` 完整研发流（支持预检并按授权补齐）**：[Bug 排查与修复](assets/workflows/bug-fix-pstack.yml) · [新功能完整开发](assets/workflows/feature-dev-pstack.yml)
+- **定制扩展外部 Skill**：按需为项目编写定制工作流（如对抗评审、性能压测、自动门禁、需求澄清等）时，参考 [定制工作流按需选用外部 Skill 参考表](references/skill-registry.md#定制工作流按需选用外部-skill-参考表) 选用已登记的外部 Skill。
 - **编排边界**：不支持无限循环、跨步 `goto`、嵌套循环、并行、变量插值或任意 Shell 字段；`when` 引用已结算的前序步骤，`loop.until` 引用本循环内的子步骤。
 
 ## 交付要求

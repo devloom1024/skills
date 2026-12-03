@@ -1,0 +1,46 @@
+version: 1
+name: docs-migrate
+description: 纯本仓旧文档树收敛迁移闭环：先全量盘点并产出可审阅迁移映射表，经人工确认后由各文档内容域 Skill 分类核实归位，最后修复全仓引用、清理旧树并完成 check_docs.py 对账验收（仅依赖 project-docs、system-design、system-reference、engineering-standards 与 project-guides）。
+
+steps:
+  - id: inventory_and_plan
+    name: 全量盘点材料与产出迁移映射
+    confirm: after
+    confirm_prompt: 请审阅旧文档盘点映射表、信息归属划分、合法保留例外与源码失实冲突清单；确认后按映射分组迁入新所有者并清理旧树。
+    skills:
+      - name: project-docs
+        instruction: |
+          按旧项目迁移场景全量盘点现有文档树、非 Markdown 资源以及源码/脚本/测试/CI 中的路径消费者，不得抽样代替全盘盘点。
+          产出逐项处置映射表（原路径 → 信息属性 → 迁入/合并/拆分/归档/删除/合法例外 → 负责 Skill → 受影响消费者）及冲突缺口清单；本阶段只读不修改受管文件。
+
+  - id: migrate_content
+    name: 按信息属性分类核实并迁入新所有者
+    when:
+      all:
+        - {step: inventory_and_plan, field: status, equals: completed}
+        - {step: inventory_and_plan, field: has_unresolved, equals: false}
+    skills:
+      - name: system-design
+        instruction: |
+          按已确认映射将尚未实现或进行中的有效设计迁入 docs/design/ 活跃区；将已实现的旧设计稿核对后标记 implemented 准备归档或删除。无此类材料时跳过。
+      - name: system-reference
+        instruction: |
+          对照真实源码与契约，将有效的系统架构、子系统语义与模块说明迁入 docs/architecture.md、docs/subsystems/ 与模块 README.md，严禁原样搬运过期内容。无此类材料时跳过。
+      - name: engineering-standards
+        instruction: |
+          提炼已确认的长期硬约束与防错规则写入 docs/standards/（含 defensive-patterns/），并同步精简核心摘要至根或子树 AGENTS.md。无此类材料时跳过。
+      - name: project-guides
+        instruction: |
+          核实真实命令与操作路径后，将有效的环境准备、测试、教程与用户指南归入 docs/development.md、docs/testing.md、docs/cookbook/ 或 docs/user/。无此类材料时跳过。
+
+  - id: finalize_and_audit
+    name: 引用修复、旧树清理与对账体检
+    when:
+      step: migrate_content
+      field: status
+      equals: completed
+    skills:
+      - name: project-docs
+        instruction: |
+          全仓更新文档链接、源码注释、脚本、测试与配置中的旧路径消费者，清理已清空职责的旧文件与空目录（保留合法例外与历史 CHANGELOG/许可证）。
+          复用或接入 scripts/check_docs.py 与 docs/doc-rules.json 并运行校验（禁止通过排除受管正文或虚高预算伪造通过），逐项对账原盘点清单并输出真实采用状态。
