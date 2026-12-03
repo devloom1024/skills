@@ -29,37 +29,37 @@ steps:
       field: status
       equals: completed
     outputs:
-      - 重构后的根 AGENTS.md（及确有必要边界的子树 AGENTS.md）
-      - 完整的 docs/AGENTS.md、精简后的根 README.md 与 docs/README.md 总导航
+      - 重构后的根 AGENTS.md（薄索引 + 核心红线；仅在确有独立高危边界且不与 docs/standards/ 重复时按需设极薄子树 AGENTS.md）
+      - 精简的 docs/AGENTS.md（仅本项目文档协议）、根 README.md 与 docs/README.md 总导航
       - 落位的决策记录（ADR / Notes）入口与使用时机说明
     done_criteria:
-      - 实读 project-docs 的 agents.md、writing-style.md、root-agents.md 与 docs-agents.md 模板，按真实技术栈、常用命令、高频硬约束与条件化修改前阅读路由完整重构根 AGENTS.md（禁止仅在旧 AGENTS.md 末尾追加一行链接敷衍）
-      - docs/AGENTS.md 写明唯一正文主语言、目录归属、六类文体与分级力度标准、预算维护规则、正式契约校验衔接及决策记录协议
+      - 实读 project-docs 的 agents.md、writing-style.md、root-agents.md 与 docs-agents.md 模板，按薄索引 + 核心工作红线 + 工具链硬约束 + 条件化阅读路由 + 3～5 条高频验证入口完整重构根 AGENTS.md（不套行首【强制】标签、不罗列易腐烂依赖小版本、不抄下层规范细则）
+      - docs/AGENTS.md 仅记录本项目特有文档协议（主语言、目录归属与例外、同步时机、预算维护、检查命令与决策入口），不把 Skill 内部的通用写作教程（六类文体、电报体、Emoji/XML/软词列表等）抄进目标仓库
       - 根 README.md 聚焦定位与最短启动路径，深水细节链向 docs/
     skills:
       - name: project-docs
         instruction: |
-          对照已确认映射与真实构建/测试/配置，实读 root-agents.md、docs-agents.md 模板与 agents.md 规范，重建根/子树 AGENTS.md、docs/AGENTS.md、根 README.md、docs/README.md，并落实已确认的决策记录（ADR / Notes）目录协议与入口链接。
+          对照已确认映射与真实构建/测试/配置，实读 root-agents.md、docs-agents.md 模板与 agents.md 规范，重建根 AGENTS.md（薄索引 + 核心红线）、docs/AGENTS.md（纯项目文档协议，不抄写作教程）、根 README.md、docs/README.md，并落实已确认的决策记录（ADR / Notes）目录协议与入口链接。
           本步不清理旧文档树，暂不跑最终断链清除。
 
   - id: refactor_standards
-    name: 体检重构存量规范与同步摘要
-    goal: 对存量 docs/standards/ 逐篇核对源码、消除新旧体系冲突并统一为扫读优先格式，将旧文档中提炼的长期硬约束一并归位，同步高频硬边界摘要至 AGENTS.md。
+    name: 体检重构存量规范与同步路由
+    goal: 对存量 docs/standards/ 逐篇核对源码、消除新旧体系冲突并统一为扫读优先格式，将旧文档中提炼的长期硬约束一并归位，并保持 AGENTS.md 薄索引无重复抄写。
     when:
       step: rebuild_governance
       field: status
       equals: completed
     outputs:
-      - 全面对齐源码且格式统一的 docs/standards/（含 README.md 索引与按需建立的 defensive-patterns/）
-      - 同步精简后的根/子树 AGENTS.md 核心硬约束摘要
+      - 全面对齐源码且格式统一的 docs/standards/（含精简的 README.md 索引与按需建立的 defensive-patterns/）
+      - 路由准确且无条款复述的根 AGENTS.md
     done_criteria:
-      - 实读 engineering-standards 的 SKILL.md 与 standards-guide.md，逐篇审视全部存量规范：清理与新文档体系冲突的旧规定（如旧设计文档分法），补齐源码已落地但规范遗漏的模块/包约定
-      - 全目录统一采用行首分级标签（【强制】/【推荐】/【参考】或 [MUST]/[SHOULD]/[MAY]）+ 一句话铁律 + 最小正反例代码，淘汰软词，禁止只给新增条款贴标签而放任存量规范保持旧格式
-      - 高频硬约束已同步至根或子树 AGENTS.md，无重复堆砌
+      - 实读 engineering-standards 的 SKILL.md 与 standards-guide.md，逐篇审视全部存量规范：清理与新文档体系冲突的旧规定（如旧设计文档分法），补齐源码已落地但规范遗漏的模块/包约定（嵌套包结构优先用 text 目录树 + 行尾说明）
+      - 全目录规范正文统一采用行首分级标签（【强制】/【推荐】/【参考】或 [MUST]/[SHOULD]/[MAY]）+ 一句话铁律 + 最小正反例代码，淘汰软词；docs/standards/README.md 仅留索引与文件划分约定，不复制 Skill 写作格式教程
+      - 不把 docs/standards/ 细则浓缩复述进臃肿的子树 AGENTS.md
     skills:
       - name: engineering-standards
         instruction: |
-          对仓库既有 docs/standards/ 全目录及盘点映射中需沉淀为规范的旧文档条款执行全面体检与重构：核对真实源码结构与工具链，修正冲突与过期约定，统一按扫读优先格式（分级标签 + 铁律 + 原因/例外 + 检查入口 + 最小正反例代码）改写，并更新 docs/standards/README.md 与根/子树 AGENTS.md 的高频硬边界摘要。
+          对仓库既有 docs/standards/ 全目录及盘点映射中需沉淀为规范的旧文档条款执行全面体检与重构：核对真实源码结构与工具链，修正冲突与过期约定，嵌套包结构优先使用 text 目录树 + 列对齐说明，正文统一按扫读优先格式（分级标签 + 铁律 + 原因/例外 + 检查入口 + 最小正反例代码）改写，保持 docs/standards/README.md 与 AGENTS.md 精简无重复。
 
   - id: migrate_reference_and_design
     name: 高保真迁入架构、子系统参考与目标设计
@@ -97,6 +97,7 @@ steps:
       - docs/development.md、docs/testing.md 及按需建立的 docs/cookbook/、docs/user/
     done_criteria:
       - 实读 project-guides 及命中的叶子规范，所有命令、配置键、默认值、环境地址与测试入口均经真实配置与源码核对
+      - docs/testing.md 按单元测试（Unit）/ 集成与契约测试（Integration & Contract）/ 端到端测试（E2E）三层组织，说明本地与 CI 现状、定向单测命令、当前测试缺口与新增测试分层指引；不罗列全库测试文件名、不抄写 docs/standards/ 条款、不将存量巨型测试或 Demo 反模式固化为示范
       - 保留原文档中经核实的实用环境预设与配置样例；Cookbook 提供可直接照做的请求/命令/配置示例与可观察验证结果；跨平台命令不无故绑定单一终端语法
       - 若项目存在面向管理员或业务用户的操作界面，按读者将终端操作说明独立归位至 docs/user/，与开发者视角的 docs/subsystems/ 解耦
     skills:
