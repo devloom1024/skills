@@ -9,8 +9,9 @@
 | 位置 | 字段 | 类型与约束 |
 |---|---|---|
 | 根 | `version` | 必需，整数 `2`（不接受字符串、布尔值或旧版 `1`） |
-| 根 | `name` | 必需，`[a-z][a-z0-9_-]*` 标识符 |
+| 根 | `name` | 必需，`[a-z][a-z0-9_-]*` 标识符（建议与文件名保持一致，便于 `--workflow <name>` 按名定位） |
 | 根 | `description` | 可选，非空文本说明 |
+| 根 | `skill` | 可选，薄封装快捷 Skill 生成元数据映射，支持 5 个可选非空字符串字段：`name`（覆盖生成的 Skill 标识符，仅小写字母/数字/连字符）、`display_name`、`description`（`SKILL.md` frontmatter 英文触发描述）、`short_description`、`default_prompt`；省略时由生成脚本自动推导 |
 | 根 | `steps` | 必需，非空有序步骤列表 |
 | `step` | `id` | 必需，符合 `name` 规则且全流程唯一（循环子步 `id` 在循环内唯一且不得与外层步骤重名） |
 | `step` | `name` | 可选，非空显示名称（支持中文） |
@@ -94,15 +95,21 @@ when:
 
 复合条件支持 `{all: [...]}`、`{any: [...]}` 与 `{not: <condition>}` 嵌套组合。当被引用字段值为 `null`（未知）时，单条件求值为 `unknown`，按三值逻辑传播（`all` 遇 `false` 得 `false`，无 `false` 含 `unknown` 得 `unknown`；`any` 遇 `true` 得 `true`，无 `true` 含 `unknown` 得 `unknown`；`not(unknown) -> unknown`）。条件求值为 `true` 时执行、`false` 时跳过、`unknown` 时将本步记为 `blocked` 并终止流程。
 
-## 校验方式
+## 校验、查询与快捷 Skill 生成
 
-校验脚本支持 **Python 3.10+ 纯标准库直接运行**（内置严格子集解析器，完整覆盖 v2 工作流与 v1 外部来源清单语法及 JSON）；若环境已安装 `PyYAML 6`（见可选 [requirements.txt](../requirements.txt)）或通过 `uv run` 调用，会自动使用 `PyYAML` 校验：
+校验与生成脚本均支持 **Python 3.10+ 纯标准库直接运行**（内置严格子集解析器，完整覆盖 v2 工作流与 v1 外部来源清单语法及 JSON）；若环境已安装 `PyYAML 6`（见可选 [requirements.txt](../requirements.txt)）或通过 `uv run` 调用，会自动使用 `PyYAML` 校验：
 
 ```sh
+# 静态校验与依赖预检（支持文件路径或 --workflow <name> 按名查找：项目 .agents/workflows/ 优先于内置）
 python3 <skill-dir>/scripts/check_workflow.py <workflow.yml>
-python3 <skill-dir>/scripts/check_workflow.py <workflow.yml> --resolve --json
+python3 <skill-dir>/scripts/check_workflow.py --workflow <name> --resolve --json
+python3 <skill-dir>/scripts/check_workflow.py --list-workflows --json
 python3 <skill-dir>/scripts/check_workflow.py --check-catalog <skill-dir>/assets/skills.yml --json
+
+# 从自定义或内置工作流生成薄封装快捷 Skill（wf-<name>，仅含 SKILL.md 与 agents/openai.yaml）
+python3 <skill-dir>/scripts/generate_workflow_skills.py .agents/workflows --out .agents/skills
+python3 <skill-dir>/scripts/generate_workflow_skills.py --out <skills-dir> --check
 ```
 
-- **退出码**：`0` 表示结构合法（携带 `--resolve` 时还表示全部 Skill 均已本地就绪）；`1` 表示 workflow 或来源清单语法、字段或前向引用非法；`2` 表示文件不存在或读取失败；`3` 表示结构合法但 `--resolve` 检测到缺失 Skill（详情见 JSON `resolution` 字段）。
-- **只读保证**：校验器严格只读、无隐式联网，不修改任何文件、不执行安装命令、不执行 `instruction`。外部 Skill 来源清单（仍为 `version: 1`）与安装流程见 [外部 Skill 安装契约](skill-registry.md)。
+- **退出码（`check_workflow.py`）**：`0` 表示结构合法（携带 `--resolve` 时还表示全部 Skill 均已本地就绪；`--list-workflows` 成功列举时亦返回 `0`）；`1` 表示 workflow 或来源清单语法、字段或前向引用非法；`2` 表示文件不存在、按名查找未命中或读取失败；`3` 表示结构合法但 `--resolve` 检测到缺失 Skill（详情见 JSON `resolution` 字段）。
+- **只读保证**：`check_workflow.py` 及 `generate_workflow_skills.py --check` 严格只读、无隐式联网，不修改任何文件、不执行安装命令、不执行 `instruction`。外部 Skill 来源清单（仍为 `version: 1`）与安装流程见 [外部 Skill 安装契约](skill-registry.md)。

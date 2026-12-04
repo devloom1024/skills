@@ -3,6 +3,10 @@
 version: 2
 name: feature-dev-pstack
 description: 联动 pstack 与 Agent Notes 的新功能完整开发剧本：现状与范本摸底、架构形态定形与方案确认、TDD 驱动实现、复用单评审子会话的独立爆炸半径与代码评审闭环，以及模式 A 文档与决策收尾（需额外安装 how、architect、tdd、blast-radius 与 write-notes-like-deepseek）。
+skill:
+  display_name: 新功能完整开发工作流（pstack）
+  short_description: 联动 pstack 与 Agent Notes 的摸底定形、方案确认、TDD 实现、独立评审闭环与文档收尾剧本
+  description: Use when running the end-to-end feature-dev-pstack workflow for full feature delivery covering exploration, design and architecture confirmation, TDD implementation, isolated blast-radius and code review loop, and doc closure. Do not use for small bug fixes or standalone single-skill tasks.
 
 steps:
   - id: explore_and_design

@@ -3,6 +3,10 @@
 version: 2
 name: optimize-pstack
 description: 联动 pstack 与 Agent Notes 的存量优化与增量改进剧本：轻量定向摸底与范本对齐、会话内执行方案确认、TDD 驱动改造与局部清理、控本复用单评审子会话闭环，以及按需轻量文档与决策同步（需额外安装 how、architect、tdd、blast-radius 与 write-notes-like-deepseek）。
+skill:
+  display_name: 存量优化与增量改进工作流（pstack）
+  short_description: 联动 pstack 与 Agent Notes 的定向摸底、方案确认、TDD 改造与独立复核闭环剧本
+  description: Use when running the end-to-end optimize-pstack workflow for targeted enhancement or refactoring of existing modules with lightweight planning, confirmation, TDD implementation, isolated review loop, and doc sync. Do not use for large cross-module greenfield features or standalone code review.
 
 steps:
   - id: analyze_and_plan

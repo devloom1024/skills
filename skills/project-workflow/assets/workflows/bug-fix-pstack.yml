@@ -3,6 +3,10 @@
 version: 2
 name: bug-fix-pstack
 description: 联动 pstack 的 Bug 排查与修复完整剧本：只读代码走查与历史考古、根因人工确认、TDD 复现修复、独立视角爆炸半径与代码评审有界修复循环，以及现状文档同步（需额外安装 pstack 的 how、why、tdd、blast-radius）。
+skill:
+  display_name: Bug 排查与修复工作流（pstack）
+  short_description: 联动 pstack 的根因排查、人工确认、TDD 修复、独立评审闭环与文档同步剧本
+  description: Use when running the end-to-end bug-fix-pstack workflow combining root-cause investigation, confirmation, TDD bug reproduction and fix, isolated blast-radius and code review loop, and reference doc sync. Do not use for greenfield feature development or standalone read-only code review.
 
 steps:
   - id: investigate

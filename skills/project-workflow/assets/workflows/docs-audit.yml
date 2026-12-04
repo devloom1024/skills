@@ -1,6 +1,10 @@
 version: 2
 name: docs-audit
 description: 纯本仓文档漂移审计与有界修复剧本：先在独立视角执行只读漂移审计与 check_docs.py 检查，经人工确认修复范围后进入“定向修复 <-> 独立复检”有界循环（零外部依赖）。
+skill:
+  display_name: 文档漂移审计修复工作流
+  short_description: 独立视角漂移审计、人工确认范围与有界修复复检的文档治理剧本
+  description: Use when running the end-to-end docs-audit workflow to audit documentation drift in an isolated session, confirm remediation scope, and converge fixes through bounded re-checks. Do not use for initial docs bootstrapping or standalone single-doc authoring.
 
 steps:
   - id: audit

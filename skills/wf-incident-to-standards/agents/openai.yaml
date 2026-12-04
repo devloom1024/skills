@@ -1,0 +1,5 @@
+# Generated from workflow "incident-to-standards" by project-workflow/scripts/generate_workflow_skills.py. Do not edit directly.
+interface:
+  display_name: "事故复盘沉淀规范工作流"
+  short_description: "证据驱动事故复盘、人工确认后沉淀工程规范与 AGENTS 摘要并体检的闭环剧本"
+  default_prompt: "使用 $wf-incident-to-standards 激活并按 project-workflow 执行 incident-to-standards 工作流。"

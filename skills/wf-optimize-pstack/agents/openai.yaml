@@ -1,0 +1,5 @@
+# Generated from workflow "optimize-pstack" by project-workflow/scripts/generate_workflow_skills.py. Do not edit directly.
+interface:
+  display_name: "存量优化与增量改进工作流（pstack）"
+  short_description: "联动 pstack 与 Agent Notes 的定向摸底、方案确认、TDD 改造与独立复核闭环剧本"
+  default_prompt: "使用 $wf-optimize-pstack 激活并按 project-workflow 执行 optimize-pstack 工作流。"

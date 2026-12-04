@@ -1,6 +1,10 @@
 version: 2
 name: docs-migrate
 description: 纯本仓旧文档树高保真迁移收敛剧本：先全量盘点并建立信息保真基线，经人工确认后分步重建治理骨架、重构存量工程规范、高保真迁入架构/子系统/设计/操作指南，再通过独立视角保真复核循环补齐遗漏，最后更新全仓引用、清理旧树并完成 check_docs.py 终检对账（零外部依赖）。
+skill:
+  display_name: 旧文档迁移收敛工作流
+  short_description: 盘点映射、分步高保真迁移、独立保真复核与旧树清理对账的端到端迁移剧本
+  description: Use when running the end-to-end docs-migrate workflow to inventory, confirm, faithfully migrate, independently verify, and clean up a legacy documentation tree. Do not use for greenfield docs initialization or single-file doc edits.
 
 steps:
   - id: inventory_and_plan

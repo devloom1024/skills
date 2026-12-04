@@ -1,6 +1,10 @@
 version: 2
 name: code-cleanup
 description: 纯本仓代码质量剧本：先执行保义务代码简化，再进入有界“独立评审 <-> 有界修正”循环直至缺陷清零或达上限（零外部依赖）。
+skill:
+  display_name: 代码简化闭环工作流
+  short_description: 保义务代码简化配合独立评审与有界修正循环的代码清理剧本
+  description: Use when running the end-to-end code-cleanup workflow combining contract-preserving code simplification with an isolated review and bounded fix loop. Do not use for standalone read-only code review or feature development.
 
 steps:
   - id: simplify

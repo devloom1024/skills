@@ -9,7 +9,23 @@
 | Skill | 介绍 |
 | --- | --- |
 | [project-docs](skills/project-docs/SKILL.md) | 定义项目文档目录协议、五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
-| [project-workflow](skills/project-workflow/SKILL.md) | 面向 AI 编程 Agent（如 Codex、Claude Code）的 v2 多 Skill 协作剧本，按 YAML 定义阶段目标、必读 Skill、交付物（`outputs`）与完成判据（`done_criteria`），支持人工确认门禁（`confirm`）、独立子会话复核与跨轮复用（`context: isolated` + `session: reuse`）、结构化有界循环（`loop`）与外部 Skill 预检授权安装（内置 6 条纯本仓流：`docs-init`、`docs-migrate`、`docs-audit`、`code-cleanup`、`pr-delivery`、`incident-to-standards`，以及 3 条联动 `pstack` 研发流：`bug-fix-pstack`、`optimize-pstack`、`feature-dev-pstack`）。 |
+| [project-workflow](skills/project-workflow/SKILL.md) | 面向 AI 编程 Agent（如 Codex、Claude Code）的 v2 多 Skill 协作工作流运行时内核：定义 YAML 语法与执行硬纪律（阶段交付物、完成判据、确认门禁、`context: isolated` + `session: reuse` 控本、有界循环与外部 Skill 预检授权安装），并提供可用工作流动态查询（`--list-workflows`）、按名解析（`--workflow <name>`）与薄封装快捷 Skill 生成脚本（`generate_workflow_skills.py`）。 |
+
+### 工作流快捷入口（薄封装，由 YAML 自动生成）
+
+以下 `wf-*` Skill 均由 `project-workflow/scripts/generate_workflow_skills.py` 从 `skills/project-workflow/assets/workflows/*.yml` 自动生成，仅包含极薄的激活委托（零 YAML 副本），方便在各 Agent 中通过 `/wf-<name>` 一键触发；若目标项目在 `.agents/workflows/<name>.yml` 放置了同名定制版，触发时将自动优先加载项目覆写版。目标项目自定义的工作流也可用同一脚本生成本地 `/wf-*` 入口。
+
+| Skill | 对应剧本 | 介绍 |
+| --- | --- | --- |
+| [wf-docs-init](skills/wf-docs-init/SKILL.md) | `docs-init` | 零外部依赖：项目文档初始化、初始现状与指南补齐及体检。 |
+| [wf-docs-migrate](skills/wf-docs-migrate/SKILL.md) | `docs-migrate` | 零外部依赖：旧文档树盘点、分步高保真迁移、独立复核与旧树清理。 |
+| [wf-docs-audit](skills/wf-docs-audit/SKILL.md) | `docs-audit` | 零外部依赖：独立视角文档漂移审计、确认范围与有界修复复检。 |
+| [wf-code-cleanup](skills/wf-code-cleanup/SKILL.md) | `code-cleanup` | 零外部依赖：保义务代码简化配合独立评审与有界修正循环。 |
+| [wf-pr-delivery](skills/wf-pr-delivery/SKILL.md) | `pr-delivery` | 零外部依赖：PR 合并前独立代码评审、现状文档同步与治理体检。 |
+| [wf-incident-to-standards](skills/wf-incident-to-standards/SKILL.md) | `incident-to-standards` | 零外部依赖：证据驱动事故复盘、人工确认后沉淀工程规范与 `AGENTS.md` 摘要。 |
+| [wf-bug-fix-pstack](skills/wf-bug-fix-pstack/SKILL.md) | `bug-fix-pstack` | 联动 `pstack`：根因排查与历史考古、TDD 复现修复、独立爆炸半径与评审闭环。 |
+| [wf-optimize-pstack](skills/wf-optimize-pstack/SKILL.md) | `optimize-pstack` | 联动 `pstack` + Notes：存量模块轻量摸底、方案确认、TDD 改造与独立复核闭环。 |
+| [wf-feature-dev-pstack](skills/wf-feature-dev-pstack/SKILL.md) | `feature-dev-pstack` | 联动 `pstack` + Notes：新功能探索定形、设计确认、TDD 实现、独立复核闭环与文档收尾。 |
 
 ### 文档内容域（按研发阶段与单一真相源分工）
 
@@ -47,7 +63,13 @@ npx skills add devloom1024/skills
 
 ## 开发与自检
 
-修改 Skill 文档、工作流示例或配套脚本后，在仓库根目录运行零依赖自检套件（校验 Frontmatter、`openai.yaml` 同步、1 跳渐进披露、单 Skill 相对链接隔离、本地链接与标题锚点、语料泄漏及脚本回归测试）：
+修改 `skills/project-workflow/assets/workflows/*.yml` 后，先重新生成薄封装工作流 Skill（严禁手工编辑 `skills/wf-*`）：
+
+```sh
+python3 skills/project-workflow/scripts/generate_workflow_skills.py --out skills --clean
+```
+
+修改 Skill 文档、工作流示例或配套脚本后，在仓库根目录运行零依赖自检套件（校验 Frontmatter、`openai.yaml` 同步、1 跳渐进披露、生成物零漂移、单 Skill 相对链接隔离、本地链接与标题锚点、语料泄漏及脚本回归测试）：
 
 ```sh
 python3 scripts/lint_skills.py

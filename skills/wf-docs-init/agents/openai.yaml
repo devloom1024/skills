@@ -1,0 +1,5 @@
+# Generated from workflow "docs-init" by project-workflow/scripts/generate_workflow_skills.py. Do not edit directly.
+interface:
+  display_name: "项目文档初始化工作流"
+  short_description: "建立最小 AGENTS.md、文档骨架、初始现状与指南并完成体检的端到端初始化剧本"
+  default_prompt: "使用 $wf-docs-init 激活并按 project-workflow 执行 docs-init 工作流。"

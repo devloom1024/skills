@@ -1,6 +1,10 @@
 version: 2
 name: docs-init
 description: 纯本仓项目文档初始化剧本：先建立最小 AGENTS.md、导航骨架、决策记录协议与 check_docs.py 检查入口，经人工确认后按真实源码与工具链补写初始系统现状与开发测试指南，最后验收导航与体检（零外部依赖）。
+skill:
+  display_name: 项目文档初始化工作流
+  short_description: 建立最小 AGENTS.md、文档骨架、初始现状与指南并完成体检的端到端初始化剧本
+  description: Use when running the end-to-end docs-init workflow to bootstrap project documentation governance, initial system reference, contributor guides, and check_docs verification. Do not use for migrating an existing legacy docs tree or editing a single doc file.
 
 steps:
   - id: bootstrap

@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 IDENTIFIER = re.compile(r'[a-z][a-z0-9_-]*\Z')
 SKILL_NAME = re.compile(r'[a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)?\Z')
+SKILL_PACKAGE_NAME = re.compile(r'[a-z0-9][a-z0-9-]*\Z')
 GITHUB_SHORTHAND = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\Z')
 REF_PATTERN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]*\Z')
 SHELL_UNSAFE = re.compile(r'[\s;&|$`()<>\'\"\\]')
@@ -27,8 +28,11 @@ SESSIONS = {'reuse', 'fresh'}
 CONFIRM_MODES = {'before', 'after'}
 MAX_LOOP_ITERATIONS = 5
 INSTALL_MODES = {'single', 'all'}
+SKILL_META_FIELDS = {'name', 'display_name', 'description', 'short_description', 'default_prompt'}
 YAML11_BOOLS = {'yes', 'no', 'y', 'n', 'on', 'off', 'True', 'False', 'TRUE', 'FALSE', 'Yes', 'No', 'ON', 'OFF'}
 BUILTIN_CATALOG_PATH = Path(__file__).resolve().parent.parent / 'assets/skills.yml'
+BUILTIN_WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / 'assets/workflows'
+PROJECT_WORKFLOW_DIR = '.agents/workflows'
 PROJECT_SKILL_ROOTS = (
     '.agents/skills',
     '.claude/skills',
@@ -197,13 +201,27 @@ def _validate_step(step, where, previous, skill_names, allow_loop=True, forbidde
     )
 
 
+def _validate_skill_meta(meta, where='skill'):
+    mapping(meta, SKILL_META_FIELDS, set(), where)
+    for field in SKILL_META_FIELDS:
+        if field in meta:
+            text_value(meta[field], f'{where}.{field}')
+    if 'name' in meta:
+        require(
+            bool(SKILL_PACKAGE_NAME.fullmatch(meta['name'])),
+            f'{where}.name: use lowercase letters, digits, and hyphens only',
+        )
+
+
 def validate(data):
-    mapping(data, {'version', 'name', 'description', 'steps'}, {'version', 'name', 'steps'}, 'workflow')
+    mapping(data, {'version', 'name', 'description', 'skill', 'steps'}, {'version', 'name', 'steps'}, 'workflow')
     require(type(data['version']) is int and data['version'] == 2, 'version: only integer 2 is supported')
     text_value(data['name'], 'name')
     require(bool(IDENTIFIER.fullmatch(data['name'])), 'name: use lowercase identifier')
     if 'description' in data:
         text_value(data['description'], 'description')
+    if 'skill' in data:
+        _validate_skill_meta(data['skill'], 'skill')
     nonempty_list(data['steps'], 'steps')
     all_outer_ids = {
         step['id']
@@ -970,14 +988,106 @@ def resolve_workflow_skills(
     }
 
 
+def find_workflow_file(workflow_name, project_root=None, builtin_dir=None):
+    require(
+        isinstance(workflow_name, str) and bool(IDENTIFIER.fullmatch(workflow_name)),
+        'workflow name: use lowercase identifier matching [a-z][a-z0-9_-]*',
+    )
+    root = project_root.resolve() if project_root is not None else Path.cwd().resolve()
+    b_dir = builtin_dir.resolve() if builtin_dir is not None else BUILTIN_WORKFLOWS_DIR.resolve()
+    candidates = [
+        ('project', root / PROJECT_WORKFLOW_DIR / f'{workflow_name}.yml'),
+        ('project', root / PROJECT_WORKFLOW_DIR / f'{workflow_name}.yaml'),
+        ('builtin', b_dir / f'{workflow_name}.yml'),
+        ('builtin', b_dir / f'{workflow_name}.yaml'),
+    ]
+    for source_kind, candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve(), source_kind
+    raise FileNotFoundError(
+        f"workflow '{workflow_name}' not found in {(root / PROJECT_WORKFLOW_DIR).as_posix()} or {b_dir.as_posix()}"
+    )
+
+
+def _scan_workflow_dir(directory):
+    found = {}
+    if not directory.is_dir():
+        return found
+    for suffix in ('.yml', '.yaml'):
+        for path in sorted(directory.iterdir()):
+            if not path.is_file() or path.suffix.lower() != suffix:
+                continue
+            stem = path.stem
+            if stem not in found and IDENTIFIER.fullmatch(stem):
+                found[stem] = path.resolve()
+    return found
+
+
+def list_workflows(project_root=None, builtin_dir=None, prefix='wf-'):
+    root = project_root.resolve() if project_root is not None else Path.cwd().resolve()
+    b_dir = builtin_dir.resolve() if builtin_dir is not None else BUILTIN_WORKFLOWS_DIR.resolve()
+    project_map = _scan_workflow_dir(root / PROJECT_WORKFLOW_DIR)
+    builtin_map = _scan_workflow_dir(b_dir)
+
+    all_keys = sorted(set(project_map) | set(builtin_map))
+    entries = []
+    for key in all_keys:
+        if key in project_map:
+            wf_path = project_map[key]
+            source_kind = 'project'
+            overrides_builtin = key in builtin_map
+        else:
+            wf_path = builtin_map[key]
+            source_kind = 'builtin'
+            overrides_builtin = False
+
+        item = {
+            'name': key,
+            'source': source_kind,
+            'overrides_builtin': overrides_builtin,
+            'path': wf_path.as_posix(),
+            'valid': False,
+            'skill_name': f'{prefix}{key}' if prefix else key,
+            'display_name': None,
+            'description': None,
+            'skills': [],
+            'error': None,
+        }
+        try:
+            data = read_yaml_file(wf_path, 'workflow')
+            _, skill_names = validate(data)
+            item['valid'] = True
+            item['skills'] = skill_names
+            item['description'] = data.get('description')
+            skill_meta = data.get('skill') if isinstance(data.get('skill'), dict) else {}
+            if isinstance(skill_meta.get('name'), str):
+                item['skill_name'] = skill_meta['name']
+            if isinstance(skill_meta.get('display_name'), str):
+                item['display_name'] = skill_meta['display_name']
+        except (ValueError, OSError, RecursionError, RuntimeError) as exc:
+            item['error'] = str(exc)
+        entries.append(item)
+
+    return {
+        'project_root': root.as_posix(),
+        'project_workflows_dir': (root / PROJECT_WORKFLOW_DIR).as_posix(),
+        'builtin_workflows_dir': b_dir.as_posix(),
+        'workflows': entries,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workflow', nargs='?', type=Path, help='Workflow YAML file to validate')
+    parser.add_argument('--workflow', dest='workflow_name', metavar='NAME',
+                        help='Resolve a workflow by name (checks .agents/workflows/<name>.yml|.yaml first, then built-in workflows)')
+    parser.add_argument('--list-workflows', action='store_true',
+                        help='List available workflows from project .agents/workflows/ and built-in assets/workflows/')
     parser.add_argument('--check-catalog', type=Path, metavar='FILE',
                         help='Validate a standalone skill source catalog YAML file (e.g. assets/skills.yml)')
     parser.add_argument('--resolve', action='store_true',
                         help='Read-only scan for installed skills and resolve missing sources from skills-lock.json or built-in assets/skills.yml')
-    parser.add_argument('--project-root', type=Path, help='Override inferred project root for --resolve')
+    parser.add_argument('--project-root', type=Path, help='Override inferred project root for --workflow, --list-workflows, and --resolve')
     parser.add_argument('--catalog', type=Path, help='Override built-in assets/skills.yml source catalog for --resolve')
     parser.add_argument('--no-catalog', action='store_true',
                         help='Skip built-in assets/skills.yml fallback during --resolve (check local and skills-lock.json only)')
@@ -987,8 +1097,27 @@ def main():
     parser.add_argument('--json', action='store_true', help='Print one JSON result')
     args = parser.parse_args()
 
-    if bool(args.workflow) == bool(args.check_catalog):
-        parser.error('provide either a workflow file or --check-catalog FILE (not both)')
+    mode_count = sum(bool(flag) for flag in (args.workflow, args.workflow_name, args.list_workflows, args.check_catalog))
+    if mode_count != 1:
+        parser.error('provide exactly one of: workflow FILE, --workflow NAME, --list-workflows, or --check-catalog FILE')
+
+    if args.list_workflows:
+        listing = list_workflows(project_root=args.project_root)
+        if args.json:
+            print(json.dumps(listing, ensure_ascii=True))
+        else:
+            workflows = listing['workflows']
+            print(f"Available workflows ({len(workflows)}):")
+            for item in workflows:
+                tag = 'project, overrides builtin' if item['overrides_builtin'] else item['source']
+                label = f" ({item['display_name']})" if item['display_name'] else ''
+                if item['valid']:
+                    desc = item['description'] or ''
+                    summary = f": {desc}" if desc else ''
+                    print(f"  - {item['name']}{label} [{tag}, /{item['skill_name']}]{summary}")
+                else:
+                    print(f"  - {item['name']} [{tag}, INVALID]: {item['error']}")
+        return 0
 
     if args.check_catalog:
         result = {
@@ -1018,15 +1147,28 @@ def main():
             print('\n'.join(result['errors']))
         return code
 
-    result = {'valid': False, 'steps': [], 'skills': [], 'errors': []}
+    result = {
+        'valid': False,
+        'workflow_path': None,
+        'workflow_source': None,
+        'steps': [],
+        'skills': [],
+        'errors': [],
+    }
     code = 0
     try:
-        data = read_yaml_file(args.workflow, 'workflow')
+        if args.workflow_name:
+            workflow_path, workflow_source = find_workflow_file(args.workflow_name, project_root=args.project_root)
+        else:
+            workflow_path, workflow_source = args.workflow.resolve(), 'path'
+        result['workflow_path'] = workflow_path.as_posix()
+        result['workflow_source'] = workflow_source
+        data = read_yaml_file(workflow_path, 'workflow')
         result['steps'], result['skills'] = validate(data)
         result['valid'] = True
         if args.resolve:
             resolution = resolve_workflow_skills(
-                args.workflow,
+                workflow_path,
                 result['skills'],
                 project_root=args.project_root,
                 catalog_path=args.catalog,
@@ -1048,11 +1190,12 @@ def main():
         print(json.dumps(result, ensure_ascii=True))
     elif result['valid'] and args.resolve:
         res = result['resolution']
+        source_note = f" [{result['workflow_source']}: {result['workflow_path']}]" if result['workflow_path'] else ''
         if result['ready']:
-            print(f"Valid workflow: {len(result['steps'])} steps; all {len(res['available'])} skill(s) available.")
+            print(f"Valid workflow{source_note}: {len(result['steps'])} steps; all {len(res['available'])} skill(s) available.")
         else:
             lines = [
-                f"Valid workflow ({len(result['steps'])} steps), but missing skill(s): "
+                f"Valid workflow{source_note} ({len(result['steps'])} steps), but missing skill(s): "
                 f"{len(res['available'])} available, "
                 f"{len(res['missing_installable'])} installable, "
                 f"{len(res['missing_unknown'])} unknown."
@@ -1064,7 +1207,8 @@ def main():
                 lines.append(f"  - [unknown source] {name}")
             print('\n'.join(lines))
     elif result['valid']:
-        print(f"Valid workflow: {len(result['steps'])} steps; structure only, skills and runtime evidence not checked.")
+        source_note = f" [{result['workflow_source']}: {result['workflow_path']}]" if result['workflow_path'] else ''
+        print(f"Valid workflow{source_note}: {len(result['steps'])} steps; structure only, skills and runtime evidence not checked.")
     else:
         print('\n'.join(result['errors']))
     return code

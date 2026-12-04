@@ -1,0 +1,5 @@
+# Generated from workflow "bug-fix-pstack" by project-workflow/scripts/generate_workflow_skills.py. Do not edit directly.
+interface:
+  display_name: "Bug 排查与修复工作流（pstack）"
+  short_description: "联动 pstack 的根因排查、人工确认、TDD 修复、独立评审闭环与文档同步剧本"
+  default_prompt: "使用 $wf-bug-fix-pstack 激活并按 project-workflow 执行 bug-fix-pstack 工作流。"

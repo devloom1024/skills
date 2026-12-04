@@ -1,0 +1,5 @@
+# Generated from workflow "code-cleanup" by project-workflow/scripts/generate_workflow_skills.py. Do not edit directly.
+interface:
+  display_name: "代码简化闭环工作流"
+  short_description: "保义务代码简化配合独立评审与有界修正循环的代码清理剧本"
+  default_prompt: "使用 $wf-code-cleanup 激活并按 project-workflow 执行 code-cleanup 工作流。"

@@ -37,6 +37,10 @@ def load_module(name: str, path: Path):
 
 check_docs = load_module("check_docs", SKILLS_DIR / "project-docs/scripts/check_docs.py")
 check_workflow = load_module("check_workflow", SKILLS_DIR / "project-workflow/scripts/check_workflow.py")
+generate_workflow_skills = load_module(
+    "generate_workflow_skills",
+    SKILLS_DIR / "project-workflow/scripts/generate_workflow_skills.py",
+)
 
 
 def slugify_heading(heading_text: str) -> str:
@@ -177,12 +181,19 @@ def lint_skill_packages(errors: list[str]) -> int:
 
         wf_dir = skill_dir / "assets/workflows"
         if wf_dir.is_dir():
+            if "--list-workflows" not in raw:
+                errors.append(
+                    f"{skill_md.relative_to(ROOT)}: skill with assets/workflows must document --list-workflows discovery"
+                )
             for wf_file in sorted(
                 p for p in wf_dir.rglob("*")
                 if p.is_file() and p.suffix.lower() in (".yml", ".yaml")
             ):
-                if wf_file.resolve() not in direct_targets:
-                    errors.append(f"{wf_file.relative_to(ROOT)}: workflow sample not linked in 1 hop from {skill_md.relative_to(ROOT)}")
+                parsed_wf = check_workflow.read_yaml_file(wf_file, "workflow")
+                if parsed_wf.get("name") != wf_file.stem:
+                    errors.append(
+                        f"{wf_file.relative_to(ROOT)}: workflow name {parsed_wf.get('name')!r} must match filename stem {wf_file.stem!r}"
+                    )
 
     readme_path = ROOT / "README.md"
     if readme_path.is_file():
@@ -475,7 +486,11 @@ def test_check_workflow(errors: list[str]) -> None:
         errors.append(
             f"project-workflow/assets/workflows mismatch: disk={actual_workflows}, expected={sorted(expected_workflows.keys())}"
         )
-    repo_skills = {p.name for p in SKILLS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")}
+    repo_skills = {
+        p.name
+        for p in SKILLS_DIR.iterdir()
+        if p.is_dir() and not p.name.startswith(".") and not generate_workflow_skills.is_generated_skill_dir(p)
+    }
     for filename in sorted(set(actual_workflows) | set(expected_workflows.keys())):
         sample = workflows_dir / filename
         if not sample.is_file():
@@ -612,6 +627,22 @@ steps:
             - name: code-review
               instruction: Review diff fresh.
 """,
+        "with_skill_meta": """
+version: 2
+name: meta-demo
+description: Demo workflow with optional skill metadata.
+skill:
+  name: wf-meta-demo
+  display_name: 示例工作流
+  short_description: 带可选 skill 元数据的示例工作流
+  description: Use when running the end-to-end meta-demo workflow. Do not use for standalone tasks.
+  default_prompt: 使用 $wf-meta-demo 激活并执行 meta-demo。
+steps:
+  - id: s1
+    skills:
+      - name: code-review
+        instruction: Review diff.
+""",
         "pretty_json": json.dumps(
             {
                 "version": 2,
@@ -678,6 +709,9 @@ steps:
         ("session on loop container rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    session: reuse\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          context: isolated\n          skills:\n            - name: x\n              instruction: y\n"),
         ("session without isolated context rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          context: shared\n          session: reuse\n          skills:\n            - name: x\n              instruction: y\n"),
         ("invalid session value rejected", "version: 2\nname: a\nsteps:\n  - id: s1\n    loop:\n      max_iterations: 2\n      until: {step: r, field: has_unresolved, equals: false}\n      steps:\n        - id: r\n          context: isolated\n          session: sticky\n          skills:\n            - name: x\n              instruction: y\n"),
+        ("unknown skill meta field rejected", "version: 2\nname: a\nskill:\n  extra: nope\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("invalid skill meta name rejected", "version: 2\nname: a\nskill:\n  name: Bad_Name\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n"),
+        ("blank skill meta description rejected", "version: 2\nname: a\nskill:\n  description: \"   \"\nsteps:\n  - id: s1\n    skills:\n      - name: x\n        instruction: y\n"),
     ]
     for label, bad_yaml in invalid_cases:
         try:
@@ -983,7 +1017,7 @@ def lint_atomic_skill_external_isolation(errors: list[str], root: Path = ROOT) -
     ]
     excluded_parts = {".git", ".cache", "__pycache__", ".venv", ".DS_Store"}
     for skill_dir in sorted(p for p in skills_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        if skill_dir.name == "project-workflow":
+        if skill_dir.name == "project-workflow" or generate_workflow_skills.is_generated_skill_dir(skill_dir):
             continue
         for path in sorted(skill_dir.rglob("*")):
             if not path.is_file() or (set(path.relative_to(root).parts) & excluded_parts):
@@ -1024,6 +1058,192 @@ def test_atomic_skill_external_isolation(errors: list[str]) -> None:
             errors.append(f"test_atomic_skill_external_isolation mismatch: got {found}")
 
 
+def test_workflow_discovery_and_generation(errors: list[str]) -> None:
+    check_script = SKILLS_DIR / "project-workflow/scripts/check_workflow.py"
+    gen_script = SKILLS_DIR / "project-workflow/scripts/generate_workflow_skills.py"
+
+    # 1. Built-in generated wf-* skills in this repository must have zero drift.
+    drift_proc = subprocess.run(
+        [sys.executable, str(gen_script), "--out", str(SKILLS_DIR), "--check", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if drift_proc.returncode != 0:
+        errors.append(
+            f"generate_workflow_skills --check failed (rc={drift_proc.returncode}): {drift_proc.stdout} {drift_proc.stderr}"
+        )
+    else:
+        drift_payload = json.loads(drift_proc.stdout)
+        if not drift_payload.get("ok") or drift_payload.get("drifted"):
+            errors.append(f"generate_workflow_skills --check reported drift: {drift_payload}")
+
+    # 2. --list-workflows and --workflow <name> discovery (builtin + project override + custom + invalid).
+    with tempfile.TemporaryDirectory() as tmp:
+        proj = Path(tmp).resolve()
+        wf_dir = proj / ".agents/workflows"
+        wf_dir.mkdir(parents=True)
+
+        # Built-in fallback before project override.
+        builtin_proc = subprocess.run(
+            [sys.executable, str(check_script), "--workflow", "pr-delivery", "--project-root", str(proj), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if builtin_proc.returncode != 0:
+            errors.append(f"check_workflow --workflow builtin failed: {builtin_proc.stdout} {builtin_proc.stderr}")
+        else:
+            b_payload = json.loads(builtin_proc.stdout)
+            if not b_payload.get("valid") or b_payload.get("workflow_source") != "builtin":
+                errors.append(f"check_workflow --workflow builtin unexpected payload: {b_payload}")
+
+        # Add project override for pr-delivery and a custom underscore workflow.
+        (wf_dir / "pr-delivery.yml").write_text(
+            "version: 2\nname: pr-delivery\ndescription: Project custom override.\nsteps:\n"
+            "  - id: only_review\n    skills:\n      - name: code-review\n        instruction: Review diff.\n",
+            encoding="utf-8",
+        )
+        (wf_dir / "custom_flow.yml").write_text(
+            "version: 2\nname: custom_flow\ndescription: Custom project workflow.\nsteps:\n"
+            "  - id: step_one\n    skills:\n      - name: code-review\n        instruction: Run custom step.\n",
+            encoding="utf-8",
+        )
+
+        override_proc = subprocess.run(
+            [sys.executable, str(check_script), "--workflow", "pr-delivery", "--project-root", str(proj), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if override_proc.returncode != 0:
+            errors.append(f"check_workflow --workflow override failed: {override_proc.stdout} {override_proc.stderr}")
+        else:
+            o_payload = json.loads(override_proc.stdout)
+            if (
+                not o_payload.get("valid")
+                or o_payload.get("workflow_source") != "project"
+                or o_payload.get("steps") != ["only_review"]
+            ):
+                errors.append(f"check_workflow --workflow override unexpected payload: {o_payload}")
+
+        missing_proc = subprocess.run(
+            [sys.executable, str(check_script), "--workflow", "nonexistent-flow", "--project-root", str(proj), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if missing_proc.returncode != 2:
+            errors.append(f"check_workflow --workflow missing expected rc=2, got {missing_proc.returncode}")
+
+        traversal_proc = subprocess.run(
+            [sys.executable, str(check_script), "--workflow", "../evil", "--project-root", str(proj), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if traversal_proc.returncode != 1:
+            errors.append(f"check_workflow --workflow traversal expected rc=1, got {traversal_proc.returncode}")
+
+        list_proc = subprocess.run(
+            [sys.executable, str(check_script), "--list-workflows", "--project-root", str(proj), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if list_proc.returncode != 0:
+            errors.append(f"check_workflow --list-workflows failed: {list_proc.stdout} {list_proc.stderr}")
+        else:
+            l_payload = json.loads(list_proc.stdout)
+            by_name = {w["name"]: w for w in l_payload.get("workflows", [])}
+            if (
+                "pr-delivery" not in by_name
+                or by_name["pr-delivery"]["source"] != "project"
+                or not by_name["pr-delivery"]["overrides_builtin"]
+                or "custom_flow" not in by_name
+                or by_name["custom_flow"]["source"] != "project"
+                or "docs-init" not in by_name
+                or by_name["docs-init"]["source"] != "builtin"
+            ):
+                errors.append(f"check_workflow --list-workflows unexpected entries: {by_name}")
+
+        # 3. Project-side thin skill generation, --check drift/extra/stale detection, --clean safety, and overwrite guard.
+        out_skills = proj / ".agents/skills"
+        handwritten = out_skills / "custom-manual"
+        handwritten.mkdir(parents=True)
+        (handwritten / "SKILL.md").write_text("# Manual Skill\n", encoding="utf-8")
+
+        gen_proc = subprocess.run(
+            [sys.executable, str(gen_script), str(wf_dir / "custom_flow.yml"), "--out", str(out_skills), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if gen_proc.returncode != 0:
+            errors.append(f"generate_workflow_skills custom generation failed: {gen_proc.stdout} {gen_proc.stderr}")
+        else:
+            gen_md = out_skills / "wf-custom-flow/SKILL.md"
+            gen_openai = out_skills / "wf-custom-flow/agents/openai.yaml"
+            if not gen_md.is_file() or not gen_openai.is_file():
+                errors.append("generate_workflow_skills did not create expected wf-custom-flow files")
+            else:
+                md_text = gen_md.read_text(encoding="utf-8")
+                fm, _ = parse_frontmatter(md_text, gen_md)
+                if (
+                    fm.get("name") != "wf-custom-flow"
+                    or not fm.get("description", "").startswith("Use when ")
+                    or "Do not use " not in fm.get("description", "")
+                    or CJK_RE.search(fm.get("description", ""))
+                    or "--workflow custom_flow" not in md_text
+                ):
+                    errors.append(f"generated wf-custom-flow SKILL.md failed contract checks: {fm}")
+                if "$wf-custom-flow" not in gen_openai.read_text(encoding="utf-8"):
+                    errors.append("generated wf-custom-flow openai.yaml missing $wf-custom-flow")
+
+            # Extra file inside generated thin wrapper must fail --check.
+            extra_file = out_skills / "wf-custom-flow/extra.yml"
+            extra_file.write_text("stale: true\n", encoding="utf-8")
+            extra_chk = subprocess.run(
+                [sys.executable, str(gen_script), str(wf_dir / "custom_flow.yml"), "--out", str(out_skills), "--check", "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if extra_chk.returncode != 1:
+                errors.append(f"generate_workflow_skills --check did not catch extra file: rc={extra_chk.returncode}")
+            extra_file.unlink()
+
+            # Stale generated directory is detected by --check and removed by --clean without touching manual skill.
+            clean_proc = subprocess.run(
+                [sys.executable, str(gen_script), str(wf_dir / "pr-delivery.yml"), "--out", str(out_skills), "--clean", "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if (
+                clean_proc.returncode != 0
+                or (out_skills / "wf-custom-flow").exists()
+                or not (out_skills / "wf-pr-delivery/SKILL.md").is_file()
+                or not (handwritten / "SKILL.md").is_file()
+            ):
+                errors.append(f"generate_workflow_skills --clean failed or damaged manual skill: {clean_proc.stdout} {clean_proc.stderr}")
+
+            # Refusing to overwrite a handwritten skill directory without --force.
+            (wf_dir / "collide.yml").write_text(
+                "version: 2\nname: collide\nskill:\n  name: custom-manual\nsteps:\n"
+                "  - id: s1\n    skills:\n      - name: code-review\n        instruction: Check.\n",
+                encoding="utf-8",
+            )
+            collide_proc = subprocess.run(
+                [sys.executable, str(gen_script), str(wf_dir / "collide.yml"), "--out", str(out_skills), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if collide_proc.returncode != 2:
+                errors.append(f"generate_workflow_skills should refuse overwriting manual skill (rc=2), got {collide_proc.returncode}")
+
+
 def main() -> int:
     errors: list[str] = []
     skill_count = lint_skill_packages(errors)
@@ -1033,6 +1253,7 @@ def main() -> int:
     test_atomic_skill_external_isolation(errors)
     test_check_docs(errors)
     test_check_workflow(errors)
+    test_workflow_discovery_and_generation(errors)
 
     if errors:
         for err in errors:
