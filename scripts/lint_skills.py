@@ -631,6 +631,11 @@ def test_check_workflow(errors: list[str]) -> None:
             ["code-simplification", "code-review"],
             False,
         ),
+        "release.yml": (
+            ["version", "evidence", "preview"],
+            ["project-governance", "code-review"],
+            False,
+        ),
         "pr-delivery.yml": (
             ["review", "sync_reference", "audit_docs"],
             ["code-review", "system-reference", "project-docs"],

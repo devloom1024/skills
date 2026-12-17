@@ -1,0 +1,47 @@
+version: 2
+name: release
+description: 核对版本、变更记录和候选证据，输出本地 Release Notes 预览。实际发布另需授权。
+skill:
+  display_name: 发布准备与预览
+  short_description: 核对单一版本源、变更记录与交付证据，生成本地发布说明预览
+  description: Use when preparing a release candidate, checking its evidence and previewing release notes. Do not use for tagging, pushing, publishing artifacts or deploying software.
+steps:
+  - id: version
+    goal: 核对唯一版本源、发布阶段和候选范围。
+    outputs:
+      - 版本源、目标版本、阶段、前次发布与候选完整 SHA、工作树状态和差异范围
+    done_criteria:
+      - 版本符合项目规则及 SemVer，已确认预发布标识，派生版本与权威来源一致
+      - 来源冲突、候选不明确或工作区有未归属修改时阻断
+    skills:
+      - name: project-governance
+        instruction: |
+          读项目发布约定，固定目标版本与阶段。运行 changelog.py check 并显式指定 --source 和 --phase。
+          开发阶段预览使用 Unreleased。正式候选要求最新已归档版本精确匹配来源。缺少记录时列出修订项，交维护者处理后重验。
+  - id: evidence
+    when: {step: version, field: has_unresolved, equals: false}
+    context: isolated
+    goal: 独立复核候选对应的检查、证据及风险。
+    outputs:
+      - 按候选 SHA、环境和平台关联的测试、构建、CI、审核与验收记录，注明证据位置和缺口
+    done_criteria:
+      - 项目规定的必跑检查均已通过，逐项核实结果与候选匹配，风险与未覆盖项有明确结论
+      - 缺失、失效或失败的必需证据均阻断预览，候选变化后复验
+    skills:
+      - name: code-review
+        instruction: |
+          按项目规则核对差异、兼容性、迁移与回滚条件。复用可核实的同一候选证据，按授权在隔离副本补跑适用检查。
+          对照用户可见变化核实变更记录及内部豁免理由。将未知项标为 blocked。
+  - id: preview
+    when: {step: evidence, field: has_unresolved, equals: false}
+    goal: 整理本次变更并向维护者提交本地 Release Notes 预览。
+    outputs:
+      - 按类别整理的用户可见变化、升级与兼容说明、风险、证据索引和待授权动作
+    done_criteria:
+      - 候选版本及 SHA 与复核记录一致，所有内容可溯源，草稿已明确标注阶段
+      - 流程止于本地预览，推送、标签、发布和部署各自需要单独授权
+    skills:
+      - name: project-governance
+        instruction: |
+          对同一版本源和阶段执行 changelog.py preview，逐项对照本轮实际差异，补充有证据的迁移要求与限制。
+          仅输出预览与待办，真实发布另行授权。候选变化时退回版本与证据复核。
