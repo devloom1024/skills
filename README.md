@@ -9,7 +9,7 @@
 | Skill | 介绍 |
 | --- | --- |
 | [project-governance](skills/project-governance/SKILL.md) | 复用或初始化 PR 模板、Bug / Feature / Task 表单、贡献指南和仓库协作规范，支持项目自定义字段、单一版本源、Keep a Changelog 与 Release Notes 预览。 |
-| [project-docs](skills/project-docs/SKILL.md) | 支持[原位文档域与生成区块映射](skills/project-docs/references/core/check-docs.md#沿用项目目录与生成源)，定义五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
+| [project-docs](skills/project-docs/SKILL.md) | 支持[原位文档域、可选生命周期声明与生成区块映射](skills/project-docs/references/core/check-docs.md#沿用项目目录与生成源)，定义五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
 | [project-workflow](skills/project-workflow/SKILL.md) | 面向 AI 编程 Agent（如 Codex、Claude Code）的 v2 多 Skill 协作工作流运行时内核：定义 YAML 语法与执行硬纪律（阶段交付物、完成判据、确认门禁、`context: isolated` + `session: reuse` 控本、有界循环与外部 Skill 预检授权安装），并提供可用工作流动态查询（`--list-workflows`）、按名解析（`--workflow <name>`）与薄封装快捷 Skill 生成脚本（`generate_workflow_skills.py`）。 |
 
 ### 工作流快捷入口（薄封装，由 YAML 自动生成）
@@ -19,7 +19,7 @@
 | Skill | 对应剧本 | 介绍 |
 | --- | --- | --- |
 | [wf-docs-init](skills/wf-docs-init/SKILL.md) | `docs-init` | 零外部依赖：项目文档初始化、初始现状与指南补齐及体检。 |
-| [wf-docs-migrate](skills/wf-docs-migrate/SKILL.md) | `docs-migrate` | 零外部依赖：旧文档树盘点、分步高保真迁移、独立复核与旧树清理。 |
+| [wf-docs-migrate](skills/wf-docs-migrate/SKILL.md) | `docs-migrate` | 零外部依赖：旧文档树盘点、分步高保真迁移、独立复核与受控收尾。 |
 | [wf-docs-audit](skills/wf-docs-audit/SKILL.md) | `docs-audit` | 零外部依赖：独立视角文档漂移审计、确认范围与有界修复复检。 |
 | [wf-code-cleanup](skills/wf-code-cleanup/SKILL.md) | `code-cleanup` | 零外部依赖：保义务代码简化配合独立评审与有界修正循环。 |
 | [wf-release](skills/wf-release/SKILL.md) | `release` | 核验版本、变更记录及同一候选的交付证据，输出本地 Release Notes 预览。实际发布另行授权。 |
@@ -33,7 +33,7 @@
 
 | Skill | 介绍 |
 | --- | --- |
-| [system-design](skills/system-design/SKILL.md) | 面向跨模块、新系统或重大重构的实现前长期目标蓝图（`docs/design/`）、备选方案取舍、正式契约草案（含模块化 HTTP OpenAPI）与实现后拆净清理（不建 `archive/` 副本库，历史全文留 Git）；严禁提前改写现状文档或把单次任务执行方案塞入 `docs/design/`。 |
+| [system-design](skills/system-design/SKILL.md) | 面向跨模块、新系统或重大重构的长期系统设计（`docs/design/`）、备选方案取舍与正式契约草案（含模块化 HTTP OpenAPI）；实现状态与保留策略分开，默认长期设计原位维护并核对实现与互链，未分类或冲突文档保留并标待核实，仅明确的一次性临时材料在承接、引用修复且获授权后可清理（不建 `archive/` 副本库，不把单次任务执行方案塞入 `docs/design/`）。 |
 | [system-reference](skills/system-reference/SKILL.md) | 对照真实源码与契约维护已实现系统现状文档：`docs/architecture.md`、`docs/subsystems/` 与模块旁 `README.md`。 |
 | [engineering-standards](skills/engineering-standards/SKILL.md) | 提炼可检验的工程规范与防错模式（`docs/standards/`、`defensive-patterns/`），采用 RFC 2119 分级力度词并同步核心摘要至 `AGENTS.md`。 |
 | [project-guides](skills/project-guides/SKILL.md) | 撰写经核实的步骤导向操作文档：`docs/development.md`、`docs/testing.md`、`docs/cookbook/` 与 `docs/user/`。 |

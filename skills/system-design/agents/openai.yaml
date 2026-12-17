@@ -1,4 +1,4 @@
 interface:
   display_name: "系统与方案设计"
-  short_description: "撰写与评审跨模块或新系统的实现前长期目标蓝图、正式契约草案及备选取舍，并规范实现后交接与清理"
-  default_prompt: "使用 $system-design，先判定任务属于长期蓝图（docs/design/）、决策提案（.agents/notes/ 或既有 ADR）还是会话内执行方案，完成实现前边界论证与契约草案，并在实现后完成事实迁入、决策收口与原蓝图删除。"
+  short_description: "撰写、评审并原位维护跨模块或新系统的长期设计、正式契约草案与备选取舍，分离实现状态与保留策略"
+  default_prompt: "使用 $system-design，遵循项目既有规则并分离实现状态与保留策略，先判定任务属于长期设计（docs/design/，默认原位维护）、决策提案（.agents/notes/ 或既有 ADR）还是会话内执行方案，完成边界论证与契约草案，并在实现后核对实现、更新状态与互链，保留原因与演进依据。"

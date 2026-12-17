@@ -104,29 +104,29 @@ steps:
                 若无修改授权或涉及需用户决策的行为取舍，保持现状不越权修改并保留 has_unresolved=true。
 
   - id: deliver_docs
-    name: 现状同步、决策收口与蓝图清理
-    goal: 将已落地能力同步至现状参考、按项目协议收口决策记录并删除已完成蓝图，最后运行文档检查。
+    name: 现状同步、决策收口与设计落地维护
+    goal: 将已落地能力同步至现状参考、按项目协议收口决策记录、原位核对并更新长期设计状态与互链，最后运行文档检查。
     when:
       all:
         - {step: review_and_fix, field: status, equals: completed}
         - {step: review_and_fix, field: has_unresolved, equals: false}
     outputs:
-      - 更新后的现状参考文档、已收口的决策记录（若有）、已完成蓝图清理结果与 check_docs.py 检查报告
+      - 更新后的现状参考文档、已收口的决策记录（若有）、长期设计原位核对与互链结果（或授权临时稿清理结果）与 check_docs.py 检查报告
     done_criteria:
-      - 实读 system-reference、write-notes-like-deepseek（按需）、system-design 与 project-docs，稳定事实与关键图表已迁入现状参考，有取舍决策已按项目协议完成落地收口
-      - 已实现的原蓝图已清理删除且单次任务执行方案未写入 docs/design/；全仓导航可达、预算合规且已接入 check_docs.py 退出码为 0
+      - 实读 system-reference、write-notes-like-deepseek（按需）、system-design 与 project-docs，稳定事实与关键图表已同步至现状参考，有取舍决策已按项目协议完成落地收口
+      - 受影响长期设计已原位核对实现并更新实现状态、保留原因/备选取舍/约束与演进依据及互链（未分类或冲突文档保留并标待核实；仅明确的一次性临时材料在承接完成、引用修复且获授权时清理），单次任务执行方案未写入 docs/design/；全仓导航可达、预算合规且已接入 check_docs.py 退出码为 0
     skills:
       - name: system-reference
         instruction: |
-          基于通过评审的已实现代码与正式契约，在文档维护授权范围内将稳定下来的架构组成、子系统语义与模块用法迁入唯一现状参考所有者；只读请求下仅列待同步项。
+          基于通过评审的已实现代码与正式契约，在文档维护授权范围内将稳定下来的架构组成、子系统语义与模块用法同步至唯一现状参考所有者并互链原设计；只读请求下仅列待同步项。
       - name: write-notes-like-deepseek
         instruction: |
           若本轮在 .agents/notes/ 起草了提案或产生了需长期保留的技术选型取舍，实读并严格按 write-notes-like-deepseek 完成落地收口与校验。
           若项目沿用既有 docs/decisions/（ADR）或本轮无决策记录项则跳过。
       - name: system-design
         instruction: |
-          仅当本轮存在 docs/design/ 活跃蓝图时，先确认稳定事实已由 system-reference 与正式契约承接且重要选型取舍已按项目决策协议沉淀；获写盘授权时直接删除已实现的原蓝图（部分实现时仅留未落地部分，不建 docs/design/archive/ 副本库，历史全文由 Git 保留）。
-          严禁将单次任务的执行方案/开发顺序草稿写入 docs/design/；无对应活跃蓝图时跳过。
+          仅当本轮存在 docs/design/（或项目映射设计域）关联设计时，遵循项目既有规则并分离实现状态与保留策略：长期设计默认原位维护，获写盘授权时核对真实实现、更新实现状态、保留原因/备选取舍/约束与演进依据并互链现状参考、正式契约、ADR、追踪与验收记录（不建 docs/design/archive/ 副本库）；未分类或冲突文档保留并标待核实；仅明确的一次性临时材料在有效信息有承接、全仓引用已修复且获明确授权时可清理。
+          严禁将单次任务的执行方案/开发顺序草稿写入 docs/design/；无对应设计文档时跳过。
       - name: project-docs
         instruction: |
-          核验决策记录（.agents/notes/ 或既有 ADR）落位与双向链接、修复全仓导航可达性与交叉链接、检查常驻文档预算并运行项目内 check_docs.py（若已接入），输出结构化阶段汇总与未验证边界（若变更了操作步骤或测试命令，按需调用 project-guides 同步）。
+          核验决策记录（.agents/notes/ 或既有 ADR）落位与双向链接、核对设计生命周期声明与互链、修复全仓导航可达性与交叉链接、检查常驻文档预算并运行项目内 check_docs.py（若已接入），输出结构化阶段汇总与未验证边界（若变更了操作步骤或测试命令，按需调用 project-guides 同步）。

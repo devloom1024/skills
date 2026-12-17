@@ -37,7 +37,7 @@ python3 scripts/check_docs.py . --config docs/doc-rules.json --json
 }
 ```
 
-- **字段校验与一致性**：支持 `required_files`、`exclude`、`budgets` 和可选的 `domains`、`generated_blocks`，拒绝未知或重复键；路径必须为规范的仓库相对 POSIX 路径，禁止 `..` 越界；被列入 `required_files` 或 `budgets` 的文件若同时命中排除规则会直接报错（防止误屏蔽受管文档）。凡列入 `budgets` 的核心常驻入口文件（如 `AGENTS.md`、`docs/AGENTS.md`、`docs/architecture.md` 等），应当同步列入 `required_files`，避免入口被误删时仅跳过预算检查。
+- **字段校验与一致性**：支持 `required_files`、`exclude`、`budgets` 和可选的 `domains`、`generated_blocks`、`lifecycle`，拒绝未知或重复键；路径必须为规范的仓库相对 POSIX 路径，禁止 `..` 越界；被列入 `required_files` 或 `budgets` 的文件若同时命中排除规则会直接报错（防止误屏蔽受管文档）。凡列入 `budgets` 的核心常驻入口文件（如 `AGENTS.md`、`docs/AGENTS.md`、`docs/architecture.md` 等），应当同步列入 `required_files`，避免入口被误删时仅跳过预算检查。
 - **计量口径**：`words` 按空白分词计量纯英文文档；`mixed` 按“单个 CJK 字符 + 非 CJK 词数”计量中文或中英混排文档（覆盖含代码块在内的全文，不等同于模型 Token 数）。预算按确切文件路径逐一配置，新增或移动常驻文档时同步更新（超限处置原则见 [目录与导航总览](overview.md#篇幅与自动检查)）。
 
 ## 沿用项目目录与生成源
@@ -47,6 +47,19 @@ python3 scripts/check_docs.py . --config docs/doc-rules.json --json
 - `domains` 每项用唯一 `name` 表示正文归属，任选 `directory` 或 `file` 指定仓库内的字面路径。目录应有实际扫描的 Markdown，文件应为普通文件。路径互斥，父子域重叠时改列互斥的子目录或单文件。目录内已扫描的页面和显式文件按设备与文件号检查跨域别名，指向同一文件的符号链接、硬链接与大小写别名均会报错。未映射页面仍接受常规检查。
 - `generated_blocks` 每项以 `source` 指向非 Markdown 文件域名，`page` 位于一个正文域内。`start` 和 `end` 各自精确匹配一整行，必须唯一、有序且各区间互斥。允许同源多页、同页多块。区间外正文由页面所属域维护，区间内只改源后重建。链接、占位符和预算仍覆盖全页。
 - 在项目规则中记录生成命令、负责角色与新鲜度检查。检查器在 `scope` 中报告声明，核验来源文件存在及标记结构。数据格式、内容一致性、来源完备性与语义重复由项目工具和复核负责。保留原命令和退出码，将补充检查串入现有入口。独立验收基线由原责任方维护。
+
+## 可选生命周期声明与校验
+
+省略 `lifecycle`（或无配置文件）时完全不触发设计文档生命周期校验，兼容无配置与既有项目；配置可选 `lifecycle` 对象后，`check_docs.py` 将在 `scope.lifecycle` 与 `lifecycle.documents` 中输出可验证的处置结果：
+
+- **复用既有项目配置与优先级**：项目 `AGENTS.md`、`docs/AGENTS.md` 与 `doc-rules.json` 优先于通用默认。`lifecycle` 支持通过 `"domain": "design"` 复用已声明的目录域，或通过 `"directory": "docs/design"` 直接指定目录（二者择一）；支持可选 `default_retention`（默认 `"retain"`，可选 `"retain"` / `"temporary"` / `"needs-verification"`）、自定义 `statuses` 与 `terminal_statuses`、`index_files`（默认 `["README.md", "index.md"]`，无声明时作为导航页跳过）及按路径覆写的 `rules`（每项含 `match` 与 `retention`，如将一次性临时目录声明为 `"temporary"`）。
+- **文档级声明格式**：同时识别 YAML Frontmatter（`status` / `implementation_status` 与 `retention` / `retention_policy`）以及首个二级标题（`##`）前的顶部元信息列表（如 `` - **实现状态**：`implemented` ``、`` - **保留策略**：`retain` `` 或英文 `Status` / `Retention`，中文 `待核实` 等同 `needs-verification`）。
+- **五类场景校验行为**：
+  1. **已实现长期设计**（如 `status: implemented` + `retention: retain`，或仅标状态而继承默认 `retain`）：无告警、退出码 `0`，判定原位保留（`retain`）。
+  2. **明确的一次性临时材料**（`retention: temporary`）：活跃期无告警；进入终态（默认 `implemented` / `superseded` / `deprecated`）时输出 `warning`（`lifecycle-cleanup-candidate`，退出码仍为 `0`），提示仅在有效信息有承接、引用已修复且获明确授权时方可清理。
+  3. **未分类文档**（缺少实现状态或显式标为 `needs-verification` / `待核实`）：输出 `warning`（`lifecycle-unclassified`，退出码 `0`），判定原位保留并标待核实（`retain-needs-verification`），绝不推定删除。
+  4. **冲突或非法声明**（文档内前后冲突、文档与项目 `rules` 冲突、多条 `rules` 互斥、或状态/保留策略取值非法）：输出 `error`（`lifecycle-conflict`，退出码 `1`），判定原位保留并标待核实直至冲突消除。
+  5. **既有项目覆盖**：通过自定义域目录、`statuses` / `terminal_statuses`、`default_retention`、`index_files` 与 `rules` 覆盖默认规则后，检查器按项目配置校验。
 
 从本 Skill 根目录运行以下最小样例，实际接入时沿用项目命令。
 
@@ -60,6 +73,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for folder in ("design", "behavior", "status", "evidence", "decisions"):
         (root / "handbook" / folder).mkdir(parents=True)
         (root / "handbook" / folder / "index.md").write_text("# " + folder)
+    (root / "handbook/design/core.md").write_text("# Core Design\n\n- **实现状态**：`implemented`\n- **保留策略**：`retain`\n")
     (root / "AGENTS.md").write_text("See [guide](handbook/index.md)")
     (root / "handbook/index.md").write_text("[Status](status/index.md)")
     (root / "handbook/plan.md").write_text("# Roadmap")
@@ -79,7 +93,7 @@ PY
 
 ## 检查边界与默认排除
 
-- **已覆盖项**：必读文件存在性、显式文件篇幅预算、正文未填占位符（`{{...}}`、`待填写`、行首/冒号/括号/表格形式的 `TODO` 与 `TBD`，自动忽略代码块与普通散文讨论）、行内与引用式本地文件/图片链接存在性及越界拦截。
+- **已覆盖项**：必读文件存在性、显式文件篇幅预算、正文未填占位符（`{{...}}`、`待填写`、行首/冒号/括号/表格形式的 `TODO` 与 `TBD`，自动忽略代码块与普通散文讨论）、行内与引用式本地文件/图片链接存在性及越界拦截、已声明的文档域/生成区块结构，以及可选 `lifecycle` 声明解析与冲突/待核实检查。
 - **未覆盖项**：不解析完整 CommonMark / MDX 扩展，**不校验 `#anchor` 标题锚点、外部 HTTP 链接、构建后站点路由或正文语义准确性**，这些需在审计或评审时单独核对。
 - **默认跳过路径**：
   - 通用构建与依赖目录：`.git`、`.cache`、`node_modules`、`vendor`、`.venv`、`venv`、`__pycache__`、`dist`、`build`、`target`、`coverage`、`.generated`，以及任何符号链接/junction 目录。

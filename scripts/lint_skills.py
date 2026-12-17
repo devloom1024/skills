@@ -1780,6 +1780,301 @@ def test_changelog(errors):
             run(expected=1)
 
 
+def test_design_lifecycle(errors: list[str]) -> None:
+    check_script = SKILLS_DIR / "project-docs/scripts/check_docs.py"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        (root / "AGENTS.md").write_text("# Root Rules\n", encoding="utf-8")
+        (root / "docs").mkdir()
+        (root / "docs/AGENTS.md").write_text("# Docs Rules\n", encoding="utf-8")
+        design = root / "docs/design"
+        design.mkdir()
+        (design / "README.md").write_text("# Design Index\n", encoding="utf-8")
+        (design / "unclassified.md").write_text("# Legacy Notes\n\nNo metadata yet.\n", encoding="utf-8")
+
+        # 1. Unconfigured projects remain 100% compatible (no lifecycle findings or scope entry).
+        report_no_cfg, code_no_cfg = check_docs.Audit(root, check_docs.load_config(root, None)).run()
+        if code_no_cfg != 0 or report_no_cfg["findings"] or "lifecycle" in report_no_cfg["scope"] or "lifecycle" in report_no_cfg:
+            errors.append(f"lifecycle unconfigured compatibility failed: code={code_no_cfg}, report={report_no_cfg}")
+
+        plain_cfg_path = root / "plain-rules.json"
+        plain_cfg_path.write_text(json.dumps({"required_files": ["AGENTS.md", "docs/AGENTS.md"]}), encoding="utf-8")
+        report_plain, code_plain = check_docs.Audit(root, check_docs.load_config(root, plain_cfg_path)).run()
+        if code_plain != 0 or report_plain["findings"] or "lifecycle" in report_plain:
+            errors.append(f"lifecycle omitted-key compatibility failed: code={code_plain}, report={report_plain}")
+
+        # 2. Implemented long-lived designs (frontmatter, metadata bullets, default retention, body-heading isolation).
+        (design / "implemented-fm.md").write_text(
+            "---\nstatus: implemented\nretention: retain\n---\n\n# Core Auth\n\n## Details\n- 状态：ignored-in-body\n",
+            encoding="utf-8",
+        )
+        (design / "implemented-meta.md").write_text(
+            "# Billing Design\n\n- **实现状态**：`implemented`（已落地核对）\n- **保留策略**：`retain`（长期原位维护）\n\n## Rationale\nPreserved.\n",
+            encoding="utf-8",
+        )
+        (design / "implemented-default.md").write_text(
+            "# Storage Design\n\n- **状态**：`implemented`\n\n## Constraints\nInherited default retain.\n",
+            encoding="utf-8",
+        )
+
+        # 3. Temporary drafts (active vs terminal vs status-missing).
+        (design / "temp-active.md").write_text(
+            "# Active Spike\n\n- **Status**: `draft`\n- **Retention**: `temporary`\n",
+            encoding="utf-8",
+        )
+        (design / "temp-done.md").write_text(
+            "---\nstatus: implemented\nretention: temporary\n---\n\n# Finished Spike\n",
+            encoding="utf-8",
+        )
+        (design / "temp-no-status.md").write_text(
+            "# Untracked Spike\n\n- **保留策略**：`temporary`\n",
+            encoding="utf-8",
+        )
+
+        # 4. Explicit needs-verification (English & Chinese) + parser syntax edge cases.
+        (design / "needs-verify-cn.md").write_text(
+            "# Uncertain Doc\n\n- **实现状态**：`implemented`\n- **保留策略**：待核实\n",
+            encoding="utf-8",
+        )
+        (design / "needs-verify-punct.md").write_text(
+            "# Uncertain Punct\n\n- **实现状态**：implemented，已核对源码\n- **保留策略**：待核实，需确认\n",
+            encoding="utf-8",
+        )
+        (design / "quoted-fm-comments.md").write_text(
+            '---\nstatus: "implemented" # verified against code\nretention: \'retain\' # keep in place\n---\n\n# Quoted FM\n',
+            encoding="utf-8",
+        )
+        (design / "bold-colon-en.md").write_text(
+            "# Bold Colon EN\n\n- **Status:** implemented.\n- **Retention:** retain; kept in place\n",
+            encoding="utf-8",
+        )
+        (design / "bold-colon-cn.md").write_text(
+            "# Bold Colon CN\n\n**实现状态：** implemented，已核对\n**保留策略：** retain；长期原位维护\n",
+            encoding="utf-8",
+        )
+        (design / "fence-backtick.md").write_text(
+            "# Fence Backtick\n\n```markdown\n- **实现状态**：`draft`\n- **保留策略**：`temporary`\n```\n\n"
+            "- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-indent-and-length.md").write_text(
+            "# Fence Indent & Length\n\n   ````markdown\n```\n- **实现状态**：`draft`\n    ````\n"
+            "- **保留策略**：`temporary`\n  `````\n\n- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-tilde-and-info.md").write_text(
+            "# Fence Tilde & Info\n\n~~~markdown\n```\n- **实现状态**：`draft`\n~~~extra\n"
+            "- **保留策略**：`temporary`\n~~~~   \n\n- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-list-and-indented-code.md").write_text(
+            "# Fence List & Indented Code\n\n- Example:\n  ```markdown\n  - **实现状态**：`draft`\n  ```\n\n"
+            "    - **保留策略**：`temporary`\n\nUse `<!--` safely.\n<!--\n## Fake Heading\n- **实现状态**：`proposed`\n-->\n"
+            "- **实现状态**：`implemented` <!-- verified -->\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-unclosed.md").write_text(
+            "# Unclosed Fence\n\n```markdown\n- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+
+        dir_cfg_path = root / "lifecycle-dir.json"
+        dir_cfg_path.write_text(
+            json.dumps({
+                "required_files": ["AGENTS.md", "docs/AGENTS.md"],
+                "lifecycle": {"directory": "docs/design"},
+            }),
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [sys.executable, str(check_script), str(root), "--config", str(dir_cfg_path), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            errors.append(f"lifecycle non-conflict check expected rc=0, got {proc.returncode}: {proc.stdout} {proc.stderr}")
+        else:
+            payload = json.loads(proc.stdout)
+            docs_by_path = {d["path"]: d for d in payload.get("lifecycle", {}).get("documents", [])}
+            findings_by_path = {}
+            for item in payload["findings"]:
+                findings_by_path.setdefault(item["path"], []).append((item["severity"], item["code"]))
+            expected_dispositions = {
+                "docs/design/implemented-fm.md": ("implemented", "retain", "retain", []),
+                "docs/design/implemented-meta.md": ("implemented", "retain", "retain", []),
+                "docs/design/implemented-default.md": ("implemented", "retain", "retain", []),
+                "docs/design/temp-active.md": ("draft", "temporary", "retain-active-temporary", []),
+                "docs/design/temp-done.md": ("implemented", "temporary", "cleanup-candidate", [("warning", "lifecycle-cleanup-candidate")]),
+                "docs/design/temp-no-status.md": (None, "temporary", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
+                "docs/design/unclassified.md": (None, "retain", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
+                "docs/design/needs-verify-cn.md": ("implemented", "needs-verification", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
+                "docs/design/needs-verify-punct.md": ("implemented", "needs-verification", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
+                "docs/design/quoted-fm-comments.md": ("implemented", "retain", "retain", []),
+                "docs/design/bold-colon-en.md": ("implemented", "retain", "retain", []),
+                "docs/design/bold-colon-cn.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-backtick.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-indent-and-length.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-tilde-and-info.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-list-and-indented-code.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-unclosed.md": (None, "retain", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
+            }
+            if "docs/design/README.md" in docs_by_path:
+                errors.append(f"lifecycle index README.md should be skipped when undeclared: {docs_by_path}")
+            for rel_path, (exp_status, exp_ret, exp_disp, exp_finds) in expected_dispositions.items():
+                rec = docs_by_path.get(rel_path)
+                actual_finds = findings_by_path.get(rel_path, [])
+                if (not rec or rec["status"] != exp_status or rec["retention"] != exp_ret
+                        or rec["disposition"] != exp_disp or rec["conflict"] is not False or actual_finds != exp_finds):
+                    errors.append(
+                        f"lifecycle scenario mismatch for {rel_path}: got rec={rec}, findings={actual_finds}, "
+                        f"expected=({exp_status}, {exp_ret}, {exp_disp}, {exp_finds})"
+                    )
+
+        # 5. Conflict scenarios (within-doc, invalid token, doc-vs-rule, overlapping rules) all block with error and retain-needs-verification.
+        conflict_cases = [
+            (
+                "within-doc-retention.md",
+                "---\nstatus: implemented\nretention: retain\n---\n\n# Conflict\n\n- **保留策略**：`temporary`\n",
+                {"directory": "docs/design"},
+            ),
+            (
+                "within-doc-status.md",
+                "---\nstatus: implemented\nretention: retain\n---\n\n# Conflict\n\n- **实现状态**：`draft`\n",
+                {"directory": "docs/design"},
+            ),
+            (
+                "invalid-values.md",
+                "# Bad\n\n- **实现状态**：`unknown-phase`\n- **保留策略**：`delete-now`\n",
+                {"directory": "docs/design"},
+            ),
+            (
+                "malformed-quoted-fm.md",
+                '---\nstatus: "implemented" trailing\nretention: \'retain\' extra\n---\n\n# Malformed FM\n',
+                {"directory": "docs/design"},
+            ),
+            (
+                "conflict-after-fence.md",
+                "# Conflict After Fence\n\n```\n- **实现状态**：`draft`\n- **保留策略**：`temporary`\n```\n\n"
+                "- **实现状态**：`implemented`\n- **实现状态**：`proposed`\n- **保留策略**：`retain`\n",
+                {"directory": "docs/design"},
+            ),
+            (
+                "doc-vs-rule.md",
+                "# Rule Conflict\n\n- **实现状态**：`implemented`\n- **保留策略**：`temporary`\n",
+                {"directory": "docs/design", "rules": [{"match": "docs/design/doc-vs-rule.md", "retention": "retain"}]},
+            ),
+            (
+                "multi-rule.md",
+                "# Multi Rule\n\n- **实现状态**：`implemented`\n",
+                {
+                    "directory": "docs/design",
+                    "rules": [
+                        {"match": "docs/design/multi-*.md", "retention": "retain"},
+                        {"match": "docs/design/*-rule.md", "retention": "temporary"},
+                    ],
+                },
+            ),
+        ]
+        for filename, content, lc_cfg in conflict_cases:
+            with tempfile.TemporaryDirectory() as ctmp:
+                croot = Path(ctmp).resolve()
+                (croot / "AGENTS.md").write_text("# Root\n", encoding="utf-8")
+                (croot / "docs/design").mkdir(parents=True)
+                (croot / "docs/AGENTS.md").write_text("# Docs\n", encoding="utf-8")
+                (croot / "docs/design" / filename).write_text(content, encoding="utf-8")
+                cfg_file = croot / "rules.json"
+                cfg_file.write_text(json.dumps({"required_files": ["AGENTS.md", "docs/AGENTS.md"], "lifecycle": lc_cfg}), encoding="utf-8")
+                c_report, c_code = check_docs.Audit(croot, check_docs.load_config(croot, cfg_file)).run()
+                c_docs = c_report.get("lifecycle", {}).get("documents", [])
+                if (c_code != 1
+                        or not any(f["code"] == "lifecycle-conflict" and f["severity"] == "error" for f in c_report["findings"])
+                        or len(c_docs) != 1 or c_docs[0]["disposition"] != "retain-needs-verification" or not c_docs[0]["conflict"]):
+                    errors.append(f"lifecycle conflict case {filename} failed: code={c_code}, report={c_report}")
+                elif filename == "conflict-after-fence.md":
+                    if (len(c_report["findings"]) != 1
+                            or c_report["findings"][0]["line"] != 9
+                            or "['implemented', 'proposed']" not in c_report["findings"][0]["message"]):
+                        errors.append(f"conflict-after-fence leaked fenced pseudo-metadata: {c_report['findings']}")
+
+        # 6. Existing project override (custom domain path, custom statuses/terminal_statuses, custom index_files, rules, default_retention).
+        with tempfile.TemporaryDirectory() as otmp:
+            oroot = Path(otmp).resolve()
+            (oroot / "AGENTS.md").write_text("# Root\n", encoding="utf-8")
+            (oroot / "handbook/design/core").mkdir(parents=True)
+            (oroot / "handbook/design/temp").mkdir(parents=True)
+            (oroot / "handbook/design/OVERVIEW.md").write_text("# Custom Index\n", encoding="utf-8")
+            (oroot / "handbook/design/core/engine.md").write_text("# Engine\n\n- **Status**: `shipped`\n", encoding="utf-8")
+            (oroot / "handbook/design/temp/spike.md").write_text("# Spike\n\n- **Status**: `shipped`\n", encoding="utf-8")
+            (oroot / "handbook/design/misc.md").write_text("# Misc\n\n- **Status**: `living`\n", encoding="utf-8")
+            override_cfg = oroot / "doc-rules.json"
+            override_cfg.write_text(
+                json.dumps({
+                    "required_files": ["AGENTS.md"],
+                    "domains": [{"name": "design", "directory": "handbook/design"}],
+                    "lifecycle": {
+                        "domain": "design",
+                        "default_retention": "needs-verification",
+                        "statuses": ["living", "draft", "shipped", "superseded"],
+                        "terminal_statuses": ["shipped", "superseded"],
+                        "index_files": ["OVERVIEW.md"],
+                        "rules": [
+                            {"match": "handbook/design/core/**", "retention": "retain"},
+                            {"match": "handbook/design/temp/**", "retention": "temporary"},
+                        ],
+                    },
+                }),
+                encoding="utf-8",
+            )
+            o_report, o_code = check_docs.Audit(oroot, check_docs.load_config(oroot, override_cfg)).run()
+            o_docs = {d["path"]: d for d in o_report.get("lifecycle", {}).get("documents", [])}
+            o_findings = {(f["path"], f["severity"], f["code"]) for f in o_report["findings"]}
+            if (o_code != 0
+                    or "handbook/design/OVERVIEW.md" in o_docs
+                    or o_docs.get("handbook/design/core/engine.md", {}).get("disposition") != "retain"
+                    or o_docs.get("handbook/design/core/engine.md", {}).get("retention_source") != "rule"
+                    or o_docs.get("handbook/design/temp/spike.md", {}).get("disposition") != "cleanup-candidate"
+                    or o_docs.get("handbook/design/misc.md", {}).get("disposition") != "retain-needs-verification"
+                    or o_findings != {
+                        ("handbook/design/temp/spike.md", "warning", "lifecycle-cleanup-candidate"),
+                        ("handbook/design/misc.md", "warning", "lifecycle-unclassified"),
+                    }):
+                errors.append(f"lifecycle project override failed: code={o_code}, docs={o_docs}, findings={o_findings}")
+
+            # Invalid lifecycle configs must raise ValueError.
+            invalid_lifecycles = [
+                "not-a-dict",
+                {"unknown": True},
+                {"default_retention": "retain"},
+                {"domain": "design", "directory": "handbook/design"},
+                {"domain": "missing"},
+                {"directory": "../outside"},
+                {"domain": "design", "default_retention": "delete"},
+                {"domain": "design", "statuses": []},
+                {"domain": "design", "statuses": ["ok", "ok"]},
+                {"domain": "design", "statuses": ["a"], "terminal_statuses": ["b"]},
+                {"domain": "design", "index_files": ["sub/README.md"]},
+                {"domain": "design", "rules": [{"match": "docs/design/**", "retention": "temporary"}]},
+                {"domain": "design", "rules": [{"match": "handbook/design/**", "retention": "invalid"}]},
+            ]
+            bad_cfg_path = oroot / "bad-rules.json"
+            for bad_lc in invalid_lifecycles:
+                bad_cfg_path.write_text(
+                    json.dumps({
+                        "required_files": ["AGENTS.md"],
+                        "domains": [{"name": "design", "directory": "handbook/design"}],
+                        "lifecycle": bad_lc,
+                    }),
+                    encoding="utf-8",
+                )
+                try:
+                    check_docs.load_config(oroot, bad_cfg_path)
+                except ValueError:
+                    continue
+                errors.append(f"invalid lifecycle config accepted: {bad_lc}")
+
+
 def main() -> int:
     errors: list[str] = []
     skill_count = lint_skill_packages(errors)
@@ -1792,6 +2087,7 @@ def main() -> int:
     test_changelog(errors)
     test_doc_domains(errors)
     test_domain_aliases(errors)
+    test_design_lifecycle(errors)
     test_linked_workflows(errors)
     test_linked_directory(errors)
     test_project_output_scope(errors)
