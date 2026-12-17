@@ -1,5 +1,5 @@
 # Generated from workflow "pr-delivery" by project-workflow/scripts/generate_workflow_skills.py. Do not edit directly.
 interface:
   display_name: "PR 交付收尾工作流"
-  short_description: "独立代码评审、现状文档同步与治理体检的 PR 交付收尾剧本"
+  short_description: "PR 独立评审、文档同步与治理体检，按授权跟踪 GitHub 必验检查"
   default_prompt: "使用 $wf-pr-delivery 激活并按 project-workflow 执行 pr-delivery 工作流。"

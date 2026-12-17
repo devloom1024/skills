@@ -2,15 +2,16 @@
 name: wf-pr-delivery
 description: >-
   Use when running the end-to-end pr-delivery workflow for pre-merge isolated code review,
-  reference doc synchronization, and documentation governance checks. Do not use for
-  standalone single-skill code review or direct doc edits outside PR delivery.
+  reference doc synchronization, documentation governance checks, and optional tracking of
+  GitHub checks during authorized PR delivery. Do not use for standalone single-skill code
+  review or direct doc edits outside PR delivery.
 ---
 
 <!-- Generated from workflow "pr-delivery" by project-workflow/scripts/generate_workflow_skills.py. Do not edit directly. -->
 
 # 工作流快捷入口：PR 交付收尾工作流（`pr-delivery`）
 
-纯本仓 PR 交付前检查与文档收尾剧本：先执行独立代码评审，评审清零后按需同步系统现状文档并完成治理体检（零外部依赖）。
+独立代码评审通过后按需同步现状文档并完成治理体检。仅在获授权执行 GitHub PR 交付时，由交付会话按 project-workflow 执行契约中的「GitHub PR 检查等待」核验必验检查并汇总结果。
 
 本 Skill 仅作为 `pr-delivery` 工作流的薄封装激活入口，不重复维护执行规则或 YAML 副本。
 

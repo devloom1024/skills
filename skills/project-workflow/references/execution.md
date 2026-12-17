@@ -68,6 +68,48 @@
 - **结构化交付报告**：最终报告必须以清晰分步摘要/表格列出全部步骤的状态、上下文与子会话模式（如 `shared`、`isolated (reused x2)`、`isolated (fresh fallback)`、`shared (low-risk)`）、人工确认结论、循环实际执行轮数（`iterations_run`）、各步 `outputs` 与 `done_criteria` 核验结果、实际命令与版本证据，以及任何 `has_unresolved` 残留项或未验证边界；禁止在长会话末尾退化为省略契约项的口语总结，存在未满足判据或遗留问题时不得宣称“全量通过”。
 - **联调返工补验**：工作流收尾后若因人工联调或反馈再次改动公共组件、接口契约或跨页面共享逻辑，须补充受影响测试与增量复核（或向用户明确标出未复核边界），不将未验证返工静默并入提交。
 
+## GitHub PR 检查等待
+
+内置 `pr-delivery` 的评审、现状同步和文档体检全部完成且无未决项后，仅在用户已授权执行 GitHub PR 交付时应用本节。只读评审、本地收尾和其他平台沿用各自流程。项目覆写按实际剧本执行。等待只读取证，推送、创建 PR、触发或重跑工作流、取消运行、合入和发布均需各自授权。
+
+### 确认送审版本与必验项
+
+由一个交付会话负责发现、等待和汇总，审核会话及其他参与者复用结果。先按项目规则和目标分支保护列出必验项（含提供方、工作流、作业或外部状态），再查实际运行。以下变量用本次交付的值，`repo` 指目标仓库 `[HOST/]OWNER/REPO`，`pr` 为 PR 编号。
+
+```sh
+gh pr view "$pr" --repo "$repo" --json state,headRefOid,baseRefName,baseRefOid,mergeCommit
+gh run list --repo "$repo" --event "$event" --workflow "$workflow" --commit "$sha" \
+  --json databaseId,attempt,event,workflowDatabaseId,headBranch,headSha,status,conclusion,url
+```
+
+- 核对远端 `headRefOid` 与实际送审完整 SHA、目标分支以及影响结果的 base SHA。文档收尾等改动使候选变化时，先补齐受影响的评审和验证。按触发配置确定 `event`、`workflow`（ID 或文件名）及运行记录的 `headSha`（`sha`）。分支触发时加 `--branch` 并核对 `headBranch`。测试合并提交、合并队列等场景须另证被测 SHA 与该 PR 的 head、base 和事件的关联。
+- 从 PR 检查链接或运行详情核实归属，逐项记录仓库、PR、事件、工作流 ID、版本、run ID（`databaseId`）、`attempt` 和链接。同名、同 SHA 多次触发或跨 PR 时按本次触发和检查关联消歧，禁止凭列表顺序选最新一条。列表可能截断，必要时按范围补查。
+- 尚无匹配运行时，核对触发条件、路径过滤、审批及可见权限。仅对预计会出现的运行按项目时限低频退避复查（未规定时可间隔 30、60、120 秒各查一次）。缺失或归属仍不明时报告未决，禁止为获得结果重复推送或触发。
+
+### 等待与恢复
+
+取匹配记录的 `databaseId` 为 `id`，记录本次 `attempt`。已完成的运行直接核验。对排队或执行中的运行按 run ID 去重，同一运行的多个作业共用一次等待。将 `log` 指向仓库外本机私有临时文件，保留退出状态。等待期间由 `watch` 自行刷新，禁止并行轮询或逐次转发进度。
+
+```sh
+gh run watch "$id" --repo "$repo" --interval 30 --exit-status >"$log" 2>&1
+```
+
+只需整体查看时可用 `gh pr checks "$pr" --repo "$repo" --watch --interval 30`，同样在本地收集输出，与单个运行的等待二选一。整体视图可能遗漏尚未出现的必验项，结束后仍需核对每项的版本与结论。
+
+```sh
+gh run view "$id" --repo "$repo" --json databaseId,attempt,event,workflowDatabaseId,headBranch,headSha,status,conclusion,jobs,url
+```
+
+- `watch` 仅指定 run ID。结束、异常退出或恢复会话时，核实当前 PR、检查关联及最新运行详情。出现新 run ID 或同 ID 的新 `attempt` 时作废旧结论，重新绑定并仅等待尚未完成的运行。head、目标分支或相关 base 变化时停止本地旧等待，旧结果仅供追溯。重新确认送审范围、复核要求和必验项。
+- 无论退出码如何，都以匹配的远端终态为准。网络、限流、权限或 CLI 中断时，保留已锁定的运行信息。按限流提示或退避有限重试，恢复后复用仍在工作的等待进程，或接续同一有效运行。权限不足、需批准或无法确认终态时记录阻塞和恢复位置，保留未决。
+- 逐项核实 `status=completed`、`conclusion` 和必验作业。外部状态按提供方、提交和检查链接核实终态。按项目规则判定，默认要求成功。取消、超时、失败均不得放行，跳过或中性结果需有明确规则依据。确认失败后仅在诊断需要时读取 `gh run view "$id" --repo "$repo" --attempt "$attempt" --log-failed`，摘要中仅保留脱敏后的必要原因。
+
+### 交付结论
+
+放行前复核当前版本、各必验项的有效运行与尝试次数。必验清单无法确认或仍有缺项时保留未决。所有必验项都有匹配且通过的证据才可报告检查通过。若项目要求合入后验证且在授权范围内，从合入记录锁定目标分支（如 `main`）实际落地的新 SHA，按该分支和事件（如 `push`）独立核验。后续分支尖端、PR 结果均不能替代该提交的证据。
+
+在交付报告中一次汇总仓库与 PR、送审及适用的合入版本、各项结论和证据链接（含事件、工作流、run ID 与 attempt），列明未决项和所需处理。出现需人工介入的阻塞时及时报告一次。
+
 ## 发布预览
 
 `release` 通过 `project-governance` 检查单一版本源与变更记录，由 `code-review` 独立复核同一候选的检查和验收依据。开发阶段取 `Unreleased`，发布阶段取与版本源完全相同的最新版本。缺少有效证据时报告阻断项，候选改变时重新核验。预览在本地结束，推送、打标签、发布制品和部署均需逐项授权。
