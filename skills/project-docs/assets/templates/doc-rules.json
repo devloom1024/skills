@@ -11,5 +11,13 @@
   ],
   "generated_blocks": [
     {"source": "tracking", "page": "handbook/status/index.md", "start": "<!-- tasks -->", "end": "<!-- /tasks -->"}
-  ]
+  ],
+  "lifecycle": {
+    "domain": "design",
+    "default_retention": "retain",
+    "index_files": ["README.md", "index.md"],
+    "rules": [
+      {"match": "handbook/design/temp/**", "retention": "temporary"}
+    ]
+  }
 }

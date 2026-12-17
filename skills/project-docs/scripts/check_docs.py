@@ -30,8 +30,29 @@ EXCLUDED_PATHS = {
 SKILL_INSTALL_DIR_RE = re.compile(r"\.[A-Za-z0-9_-]+/skills\Z")
 DEFAULTS = {
     "required_files": ["AGENTS.md", "docs/AGENTS.md"], "exclude": [], "budgets": {},
-    "domains": [], "generated_blocks": [],
+    "domains": [], "generated_blocks": [], "lifecycle": {},
 }
+LIFECYCLE_RETENTIONS = ("retain", "temporary", "needs-verification")
+DEFAULT_LIFECYCLE_STATUSES = (
+    "draft", "proposed", "accepted", "in-progress",
+    "implemented", "superseded", "deprecated",
+)
+DEFAULT_TERMINAL_STATUSES = ("implemented", "superseded", "deprecated")
+DEFAULT_INDEX_FILES = ("README.md", "index.md")
+LIFECYCLE_KEYS = {
+    "domain", "directory", "default_retention",
+    "statuses", "terminal_statuses", "index_files", "rules",
+}
+LIFECYCLE_STATUS_LINE_RE = re.compile(
+    r"^\s*(?:[-*]\s+(?:\*\*)?(?:实现状态|状态|Implementation\s+Status|Status)(?:\*\*)?"
+    r"|\*\*(?:实现状态|状态|Implementation\s+Status|Status)\*\*)\s*[:：]\s*(?P<val>.*)$",
+    re.IGNORECASE,
+)
+LIFECYCLE_RETENTION_LINE_RE = re.compile(
+    r"^\s*(?:[-*]\s+(?:\*\*)?(?:保留策略|Retention\s+Policy|Retention)(?:\*\*)?"
+    r"|\*\*(?:保留策略|Retention\s+Policy|Retention)\*\*)\s*[:：]\s*(?P<val>.*)$",
+    re.IGNORECASE,
+)
 MARKDOWN = (".md", ".markdown")
 PLACEHOLDER_RE = re.compile(
     r"\{\{[^{}\n]+\}\}"
@@ -103,6 +124,193 @@ def validate_ownership(config):
             raise ValueError("generated block markers must be distinct")
 
 
+def resolve_lifecycle_directory(config):
+    lifecycle = config.get("lifecycle") or {}
+    if not lifecycle:
+        return None
+    if "directory" in lifecycle:
+        return lifecycle["directory"]
+    domain_name = lifecycle["domain"]
+    for domain in config.get("domains", []):
+        if domain["name"] == domain_name and "directory" in domain:
+            return domain["directory"]
+    return None
+
+
+def validate_lifecycle(config):
+    lifecycle = config["lifecycle"]
+    if not isinstance(lifecycle, dict):
+        raise ValueError("lifecycle must be an object")
+    if not lifecycle:
+        return
+    if set(lifecycle) - LIFECYCLE_KEYS:
+        raise ValueError("lifecycle contains unknown keys")
+    if ("domain" in lifecycle) == ("directory" in lifecycle):
+        raise ValueError("lifecycle must specify exactly one of domain or directory")
+    if "domain" in lifecycle:
+        name = lifecycle["domain"]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("lifecycle.domain must be a non-empty string")
+        scope_dir = resolve_lifecycle_directory(config)
+        if scope_dir is None:
+            raise ValueError(f"lifecycle.domain must name a directory domain: {name!r}")
+    else:
+        scope_dir = lifecycle["directory"]
+        if not safe_relative(scope_dir) or "\0" in scope_dir or ignored(scope_dir, config):
+            raise ValueError(f"invalid or excluded lifecycle directory: {scope_dir!r}")
+
+    default_retention = lifecycle.get("default_retention", "retain")
+    if not isinstance(default_retention, str) or default_retention not in LIFECYCLE_RETENTIONS:
+        raise ValueError(f"invalid lifecycle.default_retention: {default_retention!r}")
+
+    statuses = lifecycle.get("statuses", list(DEFAULT_LIFECYCLE_STATUSES))
+    if (not isinstance(statuses, list) or not statuses
+            or not all(isinstance(s, str) and bool(s) and s == s.strip() and not any(ch.isspace() for ch in s) for s in statuses)
+            or len(set(statuses)) != len(statuses)):
+        raise ValueError("lifecycle.statuses must be a non-empty list of unique non-whitespace strings")
+
+    if "terminal_statuses" in lifecycle:
+        terminals = lifecycle["terminal_statuses"]
+        if (not isinstance(terminals, list)
+                or not all(isinstance(s, str) and s in statuses for s in terminals)
+                or len(set(terminals)) != len(terminals)):
+            raise ValueError("lifecycle.terminal_statuses must be unique values from lifecycle.statuses")
+
+    if "index_files" in lifecycle:
+        index_files = lifecycle["index_files"]
+        if (not isinstance(index_files, list)
+                or not all(isinstance(name, str) and bool(name) and name == name.strip()
+                           and "/" not in name and "\\" not in name and "\0" not in name
+                           and name not in (".", "..") for name in index_files)
+                or len(set(index_files)) != len(index_files)):
+            raise ValueError("lifecycle.index_files must be a list of unique filenames")
+
+    rules = lifecycle.get("rules", [])
+    if not isinstance(rules, list):
+        raise ValueError("lifecycle.rules must be a list")
+    for rule in rules:
+        if not isinstance(rule, dict) or set(rule) != {"match", "retention"}:
+            raise ValueError("each lifecycle rule needs match and retention")
+        pattern, retention = rule["match"], rule["retention"]
+        if (not safe_relative(pattern) or "\0" in pattern or ignored(pattern, config)
+                or not pattern.startswith(scope_dir + "/")):
+            raise ValueError(f"invalid or out-of-scope lifecycle rule match: {pattern!r}")
+        if not isinstance(retention, str) or retention not in LIFECYCLE_RETENTIONS:
+            raise ValueError(f"invalid lifecycle rule retention: {retention!r}")
+
+
+def _extract_meta_token(raw_val):
+    value = raw_val.strip()
+    if not value:
+        return ""
+    if value.startswith("`"):
+        end = value.find("`", 1)
+        if end > 1:
+            return value[1:end].strip()
+    return re.split(r"[\s（(]", value, maxsplit=1)[0].strip()
+
+
+def _normalize_retention(value):
+    return "needs-verification" if value == "待核实" else value
+
+
+def _strip_frontmatter_scalar(raw_val):
+    value = raw_val.strip()
+    if not value:
+        return ""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1].strip()
+    # Strip inline YAML comment after whitespace.
+    value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+    return value
+
+
+def parse_lifecycle_metadata(source):
+    """Parse optional status and retention declarations from frontmatter and top-of-doc metadata."""
+    lines = source.splitlines()
+    statuses, retentions = [], []
+    body_start = 0
+
+    if lines and lines[0].strip() == "---":
+        close_idx = None
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() == "---":
+                close_idx = idx
+                break
+        if close_idx is not None and close_idx > 1:
+            fm_lines = lines[1:close_idx]
+            has_kv = any(":" in line and not line.lstrip().startswith("#") for line in fm_lines)
+            looks_yaml = has_kv and all(
+                not line.strip() or line.lstrip().startswith("#") or ":" in line or line[0].isspace() or line.lstrip().startswith("-")
+                for line in fm_lines
+            )
+            if looks_yaml:
+                for offset, line in enumerate(fm_lines, 2):
+                    if not line.strip() or line.lstrip().startswith("#") or line[0].isspace():
+                        continue
+                    key, sep, rest = line.partition(":")
+                    if not sep:
+                        continue
+                    key = key.strip()
+                    val = _strip_frontmatter_scalar(rest)
+                    if key in ("status", "implementation_status"):
+                        statuses.append((offset, val, "frontmatter"))
+                    elif key in ("retention", "retention_policy"):
+                        retentions.append((offset, _normalize_retention(val), "frontmatter"))
+                body_start = close_idx + 1
+
+    fence = None
+    in_comment = False
+    for idx in range(body_start, len(lines)):
+        line = lines[idx]
+        lineno = idx + 1
+        stripped = line.lstrip()
+        if fence:
+            fence_char, fence_len = fence
+            if re.match(rf"^ {0,3}{fence_char}{{{fence_len},}}[ \t]*$", line):
+                fence = None
+            continue
+        if in_comment:
+            end = line.find("-->")
+            if end < 0:
+                continue
+            line = line[end + 3:]
+            in_comment = False
+            stripped = line.lstrip()
+        if "<!--" in line:
+            cleaned, cursor = [], 0
+            while cursor < len(line):
+                start = line.find("<!--", cursor)
+                if start < 0:
+                    cleaned.append(line[cursor:])
+                    break
+                cleaned.append(line[cursor:start])
+                end = line.find("-->", start + 4)
+                if end < 0:
+                    in_comment = True
+                    break
+                cursor = end + 3
+            line = "".join(cleaned)
+            stripped = line.lstrip()
+        fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence_match and not (fence_match[1][0] == "`" and "`" in fence_match[2]):
+            fence = (fence_match[1][0], len(fence_match[1]))
+            continue
+        if re.match(r"^ {0,3}#{2,6}\s+", line):
+            break
+        if not stripped:
+            continue
+        status_match = LIFECYCLE_STATUS_LINE_RE.match(line)
+        if status_match:
+            statuses.append((lineno, _extract_meta_token(status_match.group("val")), "metadata"))
+            continue
+        retention_match = LIFECYCLE_RETENTION_LINE_RE.match(line)
+        if retention_match:
+            retentions.append((lineno, _normalize_retention(_extract_meta_token(retention_match.group("val"))), "metadata"))
+
+    return statuses, retentions
+
+
 def unique_keys(pairs):
     result = {}
     for key, value in pairs:
@@ -137,6 +345,7 @@ def load_config(root, filename):
         if ignored(path, config):
             raise ValueError(f"required or budgeted file is excluded: {path}")
     validate_ownership(config)
+    validate_lifecycle(config)
     return config
 
 
@@ -334,6 +543,8 @@ class Audit:
         self.root, self.config = root, config
         self.findings, self.count, self.operational = [], 0, False
         self.checked = set()
+        self.lifecycle_sources = {}
+        self.lifecycle_report = None
 
     def add(self, code, message, path="", line=0, severity="error"):
         self.findings.append(dict(severity=severity, code=code, path=path, line=line, message=message))
@@ -395,6 +606,134 @@ class Audit:
                 self.add("generated-overlap", "Generated blocks must be disjoint", relative, first + 1)
             spans.append((first, last))
 
+    def check_lifecycle(self):
+        lifecycle = self.config.get("lifecycle") or {}
+        if not lifecycle:
+            return
+        scope_dir = resolve_lifecycle_directory(self.config)
+        default_retention = lifecycle.get("default_retention", "retain")
+        allowed_statuses = list(lifecycle.get("statuses", DEFAULT_LIFECYCLE_STATUSES))
+        terminal_statuses = set(
+            lifecycle.get("terminal_statuses", [s for s in DEFAULT_TERMINAL_STATUSES if s in allowed_statuses])
+        )
+        index_files = set(lifecycle.get("index_files", DEFAULT_INDEX_FILES))
+        rules = lifecycle.get("rules", [])
+
+        members = sorted(page for page in self.checked if page.startswith(scope_dir + "/"))
+        if "directory" in lifecycle and not members:
+            self.add("lifecycle-directory", "No Markdown checked under lifecycle directory", scope_dir)
+
+        documents = []
+        for relative in members:
+            source = self.lifecycle_sources.get(relative, "")
+            statuses, retentions = parse_lifecycle_metadata(source)
+            if PurePosixPath(relative).name in index_files and not statuses and not retentions:
+                continue
+
+            matched_rules = [rule for rule in rules if _matches_exclude(relative, rule["match"])]
+            rule_retentions = sorted({rule["retention"] for rule in matched_rules})
+
+            status_values = [val for _, val, _ in statuses]
+            retention_values = [val for _, val, _ in retentions]
+            distinct_statuses = sorted(set(status_values))
+            distinct_retentions = sorted(set(retention_values))
+
+            conflicts = []
+            if len(distinct_statuses) > 1:
+                conflicts.append((statuses[-1][0], f"Conflicting implementation status declarations {distinct_statuses}; retain in place and mark as needs-verification"))
+            invalid_statuses = [val for val in distinct_statuses if val not in allowed_statuses]
+            if invalid_statuses:
+                bad_line = next(line for line, val, _ in statuses if val in invalid_statuses)
+                conflicts.append((bad_line, f"Unrecognized implementation status {invalid_statuses}; retain in place and mark as needs-verification"))
+            if len(distinct_retentions) > 1:
+                conflicts.append((retentions[-1][0], f"Conflicting retention policy declarations {distinct_retentions}; retain in place and mark as needs-verification"))
+            invalid_retentions = [val for val in distinct_retentions if val not in LIFECYCLE_RETENTIONS]
+            if invalid_retentions:
+                bad_line = next(line for line, val, _ in retentions if val in invalid_retentions)
+                conflicts.append((bad_line, f"Unrecognized retention policy {invalid_retentions}; retain in place and mark as needs-verification"))
+            if len(rule_retentions) > 1:
+                conflicts.append((0, f"Conflicting project lifecycle rules {rule_retentions}; retain in place and mark as needs-verification"))
+            if len(distinct_retentions) == 1 and len(rule_retentions) == 1 and distinct_retentions[0] != rule_retentions[0]:
+                conflicts.append((
+                    retentions[0][0],
+                    f"Document retention {distinct_retentions[0]!r} conflicts with project rule {rule_retentions[0]!r}; retain in place and mark as needs-verification",
+                ))
+
+            if conflicts:
+                for line_no, msg in conflicts:
+                    self.add("lifecycle-conflict", msg, relative, line_no, severity="error")
+                documents.append({
+                    "path": relative,
+                    "status": distinct_statuses[0] if len(distinct_statuses) == 1 else None,
+                    "retention": "needs-verification",
+                    "retention_source": "conflict",
+                    "disposition": "retain-needs-verification",
+                    "conflict": True,
+                })
+                continue
+
+            doc_status = distinct_statuses[0] if distinct_statuses else None
+            doc_retention = distinct_retentions[0] if distinct_retentions else None
+            rule_retention = rule_retentions[0] if rule_retentions else None
+
+            if doc_retention is not None:
+                effective_retention = doc_retention
+                retention_source = "document+rule" if rule_retention is not None else "document"
+            elif rule_retention is not None:
+                effective_retention = rule_retention
+                retention_source = "rule"
+            else:
+                effective_retention = default_retention
+                retention_source = "default"
+
+            if effective_retention == "needs-verification":
+                self.add(
+                    "lifecycle-unclassified",
+                    "Design document is marked needs-verification; retain in place until classification is confirmed",
+                    relative,
+                    retentions[0][0] if retentions else 0,
+                    severity="warning",
+                )
+                disposition = "retain-needs-verification"
+            elif doc_status is None:
+                self.add(
+                    "lifecycle-unclassified",
+                    "Design document lacks an implementation status declaration; retain in place and mark as needs-verification",
+                    relative,
+                    0,
+                    severity="warning",
+                )
+                disposition = "retain-needs-verification"
+            elif effective_retention == "retain":
+                disposition = "retain"
+            else:
+                if doc_status in terminal_statuses:
+                    self.add(
+                        "lifecycle-cleanup-candidate",
+                        f"Temporary design document has terminal status {doc_status!r}; retain until valid info is handed off, references are repaired, and cleanup is explicitly authorized",
+                        relative,
+                        statuses[0][0] if statuses else 0,
+                        severity="warning",
+                    )
+                    disposition = "cleanup-candidate"
+                else:
+                    disposition = "retain-active-temporary"
+
+            documents.append({
+                "path": relative,
+                "status": doc_status,
+                "retention": effective_retention,
+                "retention_source": retention_source,
+                "disposition": disposition,
+                "conflict": False,
+            })
+
+        self.lifecycle_report = {
+            "directory": scope_dir,
+            "default_retention": default_retention,
+            "documents": documents,
+        }
+
     def check_file(self, path):
         relative = path.relative_to(self.root).as_posix()
         if not self.inside(path):
@@ -408,6 +747,9 @@ class Audit:
             return
         self.count += 1
         self.checked.add(relative)
+        scope_dir = resolve_lifecycle_directory(self.config)
+        if scope_dir and relative.startswith(scope_dir + "/"):
+            self.lifecycle_sources[relative] = source
         if self.config.get("generated_blocks"):
             self.check_blocks(relative, source)
         budget = self.config["budgets"].get(relative)
@@ -464,6 +806,7 @@ class Audit:
                 if path.suffix.lower() in MARKDOWN and not ignored(path.relative_to(self.root).as_posix(), self.config):
                     self.check_file(path)
         self.check_domains()
+        self.check_lifecycle()
         for page in sorted({block["page"] for block in self.config.get("generated_blocks", [])} - self.checked):
             self.add("generated-page", "Generated page was not checked", page)
         for relative in sorted(set(self.config["required_files"]) | set(self.config["budgets"])):
@@ -474,7 +817,7 @@ class Audit:
         return self.report(), 2 if self.operational else (1 if any(f["severity"] == "error" for f in self.findings) else 0)
 
     def report(self):
-        return {
+        result = {
             "scope": {
                 "root": str(self.root),
                 "files_checked": self.count,
@@ -483,7 +826,7 @@ class Audit:
                 "default_excluded_directories": sorted(EXCLUDED),
                 "default_excluded_paths": sorted(EXCLUDED_PATHS),
                 "budgeted_files": sorted(self.config["budgets"]),
-                **{key: self.config[key] for key in ("domains", "generated_blocks") if self.config.get(key)},
+                **{key: self.config[key] for key in ("domains", "generated_blocks", "lifecycle") if self.config.get(key)},
                 "notes_validation": False,
                 "semantic_validation": False,
                 "anchor_validation": False,
@@ -495,6 +838,9 @@ class Audit:
                 "warnings": sum(f["severity"] == "warning" for f in self.findings),
             },
         }
+        if self.lifecycle_report is not None:
+            result["lifecycle"] = self.lifecycle_report
+        return result
 
 
 def main():
