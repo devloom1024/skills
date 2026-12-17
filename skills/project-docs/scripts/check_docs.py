@@ -43,16 +43,19 @@ LIFECYCLE_KEYS = {
     "domain", "directory", "default_retention",
     "statuses", "terminal_statuses", "index_files", "rules",
 }
-LIFECYCLE_STATUS_LINE_RE = re.compile(
-    r"^\s*(?:[-*]\s+(?:\*\*)?(?:实现状态|状态|Implementation\s+Status|Status)(?:\*\*)?"
-    r"|\*\*(?:实现状态|状态|Implementation\s+Status|Status)\*\*)\s*[:：]\s*(?P<val>.*)$",
-    re.IGNORECASE,
-)
-LIFECYCLE_RETENTION_LINE_RE = re.compile(
-    r"^\s*(?:[-*]\s+(?:\*\*)?(?:保留策略|Retention\s+Policy|Retention)(?:\*\*)?"
-    r"|\*\*(?:保留策略|Retention\s+Policy|Retention)\*\*)\s*[:：]\s*(?P<val>.*)$",
-    re.IGNORECASE,
-)
+def _build_meta_line_re(labels):
+    return re.compile(
+        rf"^ {{0,3}}(?:"
+        rf"[-*]\s+(?:(?:{labels})\s*[:：]|\*\*(?:{labels})\*\*\s*[:：]|\*\*(?:{labels})\s*[:：]\*\*)"
+        rf"|\*\*(?:{labels})\*\*\s*[:：]"
+        rf"|\*\*(?:{labels})\s*[:：]\*\*"
+        rf")\s*(?P<val>.*)$",
+        re.IGNORECASE,
+    )
+
+
+LIFECYCLE_STATUS_LINE_RE = _build_meta_line_re(r"实现状态|状态|Implementation\s+Status|Status")
+LIFECYCLE_RETENTION_LINE_RE = _build_meta_line_re(r"保留策略|Retention\s+Policy|Retention")
 MARKDOWN = (".md", ".markdown")
 PLACEHOLDER_RE = re.compile(
     r"\{\{[^{}\n]+\}\}"
@@ -207,7 +210,7 @@ def _extract_meta_token(raw_val):
         end = value.find("`", 1)
         if end > 1:
             return value[1:end].strip()
-    return re.split(r"[\s（(]", value, maxsplit=1)[0].strip()
+    return re.split(r"[\s（(,，;；。、|]|(?:\.(?:\s|$))", value, maxsplit=1)[0].strip()
 
 
 def _normalize_retention(value):
@@ -218,11 +221,41 @@ def _strip_frontmatter_scalar(raw_val):
     value = raw_val.strip()
     if not value:
         return ""
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-        return value[1:-1].strip()
-    # Strip inline YAML comment after whitespace.
-    value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
-    return value
+    if value[0] == '"':
+        out, idx, length = [], 1, len(value)
+        while idx < length:
+            ch = value[idx]
+            if ch == "\\" and idx + 1 < length:
+                out.append(value[idx + 1])
+                idx += 2
+                continue
+            if ch == '"':
+                tail = value[idx + 1:]
+                if not tail.strip() or (tail[0] in (" ", "\t") and tail.lstrip().startswith("#")):
+                    return "".join(out).strip()
+                return value
+            out.append(ch)
+            idx += 1
+        return value
+    if value[0] == "'":
+        out, idx, length = [], 1, len(value)
+        while idx < length:
+            ch = value[idx]
+            if ch == "'":
+                if idx + 1 < length and value[idx + 1] == "'":
+                    out.append("'")
+                    idx += 2
+                    continue
+                tail = value[idx + 1:]
+                if not tail.strip() or (tail[0] in (" ", "\t") and tail.lstrip().startswith("#")):
+                    return "".join(out).strip()
+                return value
+            out.append(ch)
+            idx += 1
+        return value
+    if value.startswith("#"):
+        return ""
+    return re.split(r"\s+#", value, maxsplit=1)[0].strip()
 
 
 def parse_lifecycle_metadata(source):
@@ -234,7 +267,7 @@ def parse_lifecycle_metadata(source):
     if lines and lines[0].strip() == "---":
         close_idx = None
         for idx in range(1, len(lines)):
-            if lines[idx].strip() == "---":
+            if lines[idx].strip() in ("---", "..."):
                 close_idx = idx
                 break
         if close_idx is not None and close_idx > 1:
@@ -259,46 +292,12 @@ def parse_lifecycle_metadata(source):
                         retentions.append((offset, _normalize_retention(val), "frontmatter"))
                 body_start = close_idx + 1
 
-    fence = None
-    in_comment = False
-    for idx in range(body_start, len(lines)):
-        line = lines[idx]
-        lineno = idx + 1
-        stripped = line.lstrip()
-        if fence:
-            fence_char, fence_len = fence
-            if re.match(rf"^ {0,3}{fence_char}{{{fence_len},}}[ \t]*$", line):
-                fence = None
-            continue
-        if in_comment:
-            end = line.find("-->")
-            if end < 0:
-                continue
-            line = line[end + 3:]
-            in_comment = False
-            stripped = line.lstrip()
-        if "<!--" in line:
-            cleaned, cursor = [], 0
-            while cursor < len(line):
-                start = line.find("<!--", cursor)
-                if start < 0:
-                    cleaned.append(line[cursor:])
-                    break
-                cleaned.append(line[cursor:start])
-                end = line.find("-->", start + 4)
-                if end < 0:
-                    in_comment = True
-                    break
-                cursor = end + 3
-            line = "".join(cleaned)
-            stripped = line.lstrip()
-        fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-        if fence_match and not (fence_match[1][0] == "`" and "`" in fence_match[2]):
-            fence = (fence_match[1][0], len(fence_match[1]))
-            continue
+    body_lines = prose("\n".join(lines[body_start:]), mask_inline=False).splitlines()
+    for offset, line in enumerate(body_lines):
+        lineno = body_start + offset + 1
         if re.match(r"^ {0,3}#{2,6}\s+", line):
             break
-        if not stripped:
+        if not line.strip():
             continue
         status_match = LIFECYCLE_STATUS_LINE_RE.match(line)
         if status_match:
@@ -379,7 +378,7 @@ def _leading_columns(line):
     return col, line[idx:]
 
 
-def _mask_inline_and_comments(line, in_comment):
+def _mask_inline_and_comments(line, in_comment, *, mask_inline=True):
     out, idx, length = [], 0, len(line)
     while idx < length:
         if in_comment:
@@ -406,6 +405,8 @@ def _mask_inline_and_comments(line, in_comment):
         tick_len = tick_end - next_tick
         close = re.search(rf"(?<!`)`{{{tick_len}}}(?!`)", line[tick_end:])
         if close:
+            if not mask_inline:
+                out.append(line[next_tick:tick_end + close.end()])
             idx = tick_end + close.end()
         else:
             out.append(line[next_tick:tick_end])
@@ -413,8 +414,8 @@ def _mask_inline_and_comments(line, in_comment):
     return "".join(out), in_comment
 
 
-def prose(source):
-    """Mask code blocks, inline code, and HTML comments while preserving source line numbers."""
+def prose(source, *, mask_inline=True):
+    """Mask code blocks, HTML comments, and optionally inline code while preserving source line numbers."""
     result, fence = [], None
     in_comment = False
     in_indented_code, code_base_indent = False, 0
@@ -427,10 +428,11 @@ def prose(source):
             fence_char, fence_len = fence
             if col <= base_indent + 3 and re.match(rf"^{fence_char}{{{fence_len},}}[ \t]*$", rest):
                 fence = None
+                prev_blank = True
             result.append("")
             continue
         if in_comment:
-            masked, in_comment = _mask_inline_and_comments(line, True)
+            masked, in_comment = _mask_inline_and_comments(line, True, mask_inline=mask_inline)
             result.append(masked)
             if masked.strip():
                 prev_blank = False
@@ -475,7 +477,7 @@ def prose(source):
             continue
 
         prev_blank = False
-        masked, in_comment = _mask_inline_and_comments(line, False)
+        masked, in_comment = _mask_inline_and_comments(line, False, mask_inline=mask_inline)
         result.append(masked)
     return "\n".join(result)
 

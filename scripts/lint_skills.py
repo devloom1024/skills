@@ -1832,9 +1832,50 @@ def test_design_lifecycle(errors: list[str]) -> None:
             encoding="utf-8",
         )
 
-        # 4. Explicit needs-verification (English & Chinese).
+        # 4. Explicit needs-verification (English & Chinese) + parser syntax edge cases.
         (design / "needs-verify-cn.md").write_text(
             "# Uncertain Doc\n\n- **实现状态**：`implemented`\n- **保留策略**：待核实\n",
+            encoding="utf-8",
+        )
+        (design / "needs-verify-punct.md").write_text(
+            "# Uncertain Punct\n\n- **实现状态**：implemented，已核对源码\n- **保留策略**：待核实，需确认\n",
+            encoding="utf-8",
+        )
+        (design / "quoted-fm-comments.md").write_text(
+            '---\nstatus: "implemented" # verified against code\nretention: \'retain\' # keep in place\n---\n\n# Quoted FM\n',
+            encoding="utf-8",
+        )
+        (design / "bold-colon-en.md").write_text(
+            "# Bold Colon EN\n\n- **Status:** implemented.\n- **Retention:** retain; kept in place\n",
+            encoding="utf-8",
+        )
+        (design / "bold-colon-cn.md").write_text(
+            "# Bold Colon CN\n\n**实现状态：** implemented，已核对\n**保留策略：** retain；长期原位维护\n",
+            encoding="utf-8",
+        )
+        (design / "fence-backtick.md").write_text(
+            "# Fence Backtick\n\n```markdown\n- **实现状态**：`draft`\n- **保留策略**：`temporary`\n```\n\n"
+            "- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-indent-and-length.md").write_text(
+            "# Fence Indent & Length\n\n   ````markdown\n```\n- **实现状态**：`draft`\n    ````\n"
+            "- **保留策略**：`temporary`\n  `````\n\n- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-tilde-and-info.md").write_text(
+            "# Fence Tilde & Info\n\n~~~markdown\n```\n- **实现状态**：`draft`\n~~~extra\n"
+            "- **保留策略**：`temporary`\n~~~~   \n\n- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-list-and-indented-code.md").write_text(
+            "# Fence List & Indented Code\n\n- Example:\n  ```markdown\n  - **实现状态**：`draft`\n  ```\n\n"
+            "    - **保留策略**：`temporary`\n\nUse `<!--` safely.\n<!--\n## Fake Heading\n- **实现状态**：`proposed`\n-->\n"
+            "- **实现状态**：`implemented` <!-- verified -->\n- **保留策略**：`retain`\n",
+            encoding="utf-8",
+        )
+        (design / "fence-unclosed.md").write_text(
+            "# Unclosed Fence\n\n```markdown\n- **实现状态**：`implemented`\n- **保留策略**：`retain`\n",
             encoding="utf-8",
         )
 
@@ -1869,6 +1910,15 @@ def test_design_lifecycle(errors: list[str]) -> None:
                 "docs/design/temp-no-status.md": (None, "temporary", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
                 "docs/design/unclassified.md": (None, "retain", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
                 "docs/design/needs-verify-cn.md": ("implemented", "needs-verification", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
+                "docs/design/needs-verify-punct.md": ("implemented", "needs-verification", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
+                "docs/design/quoted-fm-comments.md": ("implemented", "retain", "retain", []),
+                "docs/design/bold-colon-en.md": ("implemented", "retain", "retain", []),
+                "docs/design/bold-colon-cn.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-backtick.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-indent-and-length.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-tilde-and-info.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-list-and-indented-code.md": ("implemented", "retain", "retain", []),
+                "docs/design/fence-unclosed.md": (None, "retain", "retain-needs-verification", [("warning", "lifecycle-unclassified")]),
             }
             if "docs/design/README.md" in docs_by_path:
                 errors.append(f"lifecycle index README.md should be skipped when undeclared: {docs_by_path}")
@@ -1897,6 +1947,17 @@ def test_design_lifecycle(errors: list[str]) -> None:
             (
                 "invalid-values.md",
                 "# Bad\n\n- **实现状态**：`unknown-phase`\n- **保留策略**：`delete-now`\n",
+                {"directory": "docs/design"},
+            ),
+            (
+                "malformed-quoted-fm.md",
+                '---\nstatus: "implemented" trailing\nretention: \'retain\' extra\n---\n\n# Malformed FM\n',
+                {"directory": "docs/design"},
+            ),
+            (
+                "conflict-after-fence.md",
+                "# Conflict After Fence\n\n```\n- **实现状态**：`draft`\n- **保留策略**：`temporary`\n```\n\n"
+                "- **实现状态**：`implemented`\n- **实现状态**：`proposed`\n- **保留策略**：`retain`\n",
                 {"directory": "docs/design"},
             ),
             (
@@ -1931,6 +1992,11 @@ def test_design_lifecycle(errors: list[str]) -> None:
                         or not any(f["code"] == "lifecycle-conflict" and f["severity"] == "error" for f in c_report["findings"])
                         or len(c_docs) != 1 or c_docs[0]["disposition"] != "retain-needs-verification" or not c_docs[0]["conflict"]):
                     errors.append(f"lifecycle conflict case {filename} failed: code={c_code}, report={c_report}")
+                elif filename == "conflict-after-fence.md":
+                    if (len(c_report["findings"]) != 1
+                            or c_report["findings"][0]["line"] != 9
+                            or "['implemented', 'proposed']" not in c_report["findings"][0]["message"]):
+                        errors.append(f"conflict-after-fence leaked fenced pseudo-metadata: {c_report['findings']}")
 
         # 6. Existing project override (custom domain path, custom statuses/terminal_statuses, custom index_files, rules, default_retention).
         with tempfile.TemporaryDirectory() as otmp:
