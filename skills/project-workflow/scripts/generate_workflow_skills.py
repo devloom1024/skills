@@ -171,6 +171,34 @@ def collect_workflow_files(inputs: list[Path]) -> list[Path]:
     return files
 
 
+def checked_output(out_dir: Path, projects: set[Path]) -> Path:
+    """Check both the requested installation and the directory actually mutated."""
+    destination = out_dir.resolve()
+    if out_dir.is_symlink():
+        raise RuntimeError(f'refusing linked output directory: {out_dir}')
+    for path in (out_dir.absolute(), destination):
+        for parent in path.parents:
+            if parent.name.casefold() != '.agents':
+                continue
+            if parent.is_symlink():
+                raise RuntimeError(f'refusing linked installation directory: {parent}')
+            installation = parent / 'skills'
+            if installation.is_symlink() and destination.is_relative_to(installation.resolve()):
+                raise RuntimeError(f'refusing linked output directory: {installation}')
+            if not projects:
+                continue
+            # samefile also recognizes case aliases on case-insensitive volumes.
+            installed = destination.is_relative_to(installation.resolve())
+            if not installed and installation.is_dir():
+                installed = any(item.exists() and installation.samefile(item)
+                                for item in (destination, *destination.parents))
+            if installed:
+                owner = parent.parent.resolve()
+                check_workflow.require(any(owner.samefile(project) for project in projects),
+                                       'output belongs to a different project')
+    return destination
+
+
 def sync_workflow_skills(
     workflow_files: list[Path],
     out_dir: Path,
@@ -200,12 +228,7 @@ def sync_workflow_skills(
         expected[skill_name] = (wf_file, skill_md, openai_yaml)
 
     check_workflow.require(len(projects) <= 1, 'cannot combine workflows from different projects')
-    if projects and out_dir.parent.name == '.agents' and out_dir.name == 'skills':
-        check_workflow.require(out_dir.parent.parent.resolve() in projects,
-                               'output belongs to a different project')
-    if out_dir.is_symlink() or (out_dir.parent.name == '.agents' and out_dir.parent.is_symlink()):
-        raise RuntimeError(f'refusing linked output directory: {out_dir}')
-    out_resolved = out_dir.resolve()
+    out_resolved = checked_output(out_dir, projects)
     stale_dirs: list[Path] = []
     if out_resolved.is_dir():
         for child in sorted(out_resolved.iterdir()):

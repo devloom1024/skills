@@ -85,13 +85,18 @@ def visible_lines(source):
                 position = end + 3
                 comment = False
                 continue
-            token = re.search(r"`+|<!--", raw[position:])
+            # Consume escaped punctuation in pairs before recognizing delimiters.
+            # Preserve the Markdown spelling for preview and exact entry matching.
+            token = re.search(r"\\[\\`<]|`+|<!--", raw[position:])
             if token is None:
                 visible.append(raw[position:])
                 break
             start = position + token.start()
             visible.append(raw[position:start])
             position += token.end()
+            if token.group().startswith("\\"):
+                visible.append(token.group())
+                continue
             if token.group() == "<!--":
                 comment = True
                 continue

@@ -682,6 +682,55 @@ def test_linked_directory(errors):
             errors.append("R2: cleanup damaged a directory with additional manual content")
 
 
+def test_project_output_scope(errors):
+    generator = SKILLS_DIR / "project-workflow/scripts/generate_workflow_skills.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        first, second = root / "A", root / "B"
+        for project, name in ((first, "alpha"), (second, "obsolete")):
+            folder = project / ".agents/workflows"
+            folder.mkdir(parents=True)
+            (project / ".agents/sub").mkdir()
+            (folder / f"{name}.yml").write_text(
+                f"version: 2\nname: {name}\nsteps:\n  - id: audit\n    skills:\n"
+                "      - name: code-review\n        instruction: Check.\n", encoding="utf-8")
+
+        def generate(project, output, *flags):
+            return subprocess.run([sys.executable, "-B", generator, ".agents/workflows", "--out", output,
+                                   "--json", *flags], cwd=project, capture_output=True, text=True)
+
+        def snapshot():
+            result = {}
+            for path in [second, *second.rglob("*")]:
+                info = path.lstat()
+                data = path.read_bytes() if path.is_file() else None
+                result[path] = (info.st_dev, info.st_ino, info.st_mtime_ns, data)
+            return result
+
+        output = second / ".agents/skills"
+        alternate = second / ".agents/sub/../skills"
+        alias = first / "alias"
+        alias.symlink_to(second / ".agents", target_is_directory=True)
+        before = snapshot()
+        if generate(first, alternate, "--clean").returncode != 1 or snapshot() != before:
+            errors.append("foreign project output was created before validation")
+        generate(second, output).check_returncode()
+        manual = output / "manual/SKILL.md"
+        manual.parent.mkdir()
+        manual.write_text("# Manual", encoding="utf-8")
+        before = snapshot()
+        for target in (output, alternate, alias / "skills", output / "manual"):
+            for flags in ((), ("--check",), ("--clean",)):
+                result = generate(first, target, *flags)
+                if (result.returncode != 1 or "different project" not in result.stdout or snapshot() != before):
+                    errors.append(f"foreign output not protected: {target}, {flags}, {result.stdout}")
+        own = first / ".agents/sub/../skills"
+        generate(first, own, "--clean").check_returncode()
+        generate(first, own, "--check").check_returncode()
+        if snapshot() != before or not (own / "wf-alpha/SKILL.md").is_file():
+            errors.append("same-project generation did not preserve the other project")
+
+
 def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
     allowed_external_skills = allowed_pstack_skills | {"write-notes-like-deepseek"}
@@ -1650,6 +1699,23 @@ def test_changelog(errors):
         run("--phase", "release", "--impact", "visible", "--entry", entries[1])
         run("--phase", "release", "--impact", "visible", "--entry", "Missing", "--entry", entries[0], expected=1)
         run("--phase", "release", "--impact", "visible", "--entry", entries[0], "--entry", entries[1])
+        escaped = [r"Support \<!--", "Fix sync crash", "Support -->"]
+        prefix = header + "## [1.0.0] - 2026-01-01\n### Fixed\n"
+        for items in (escaped, [*escaped, r"Odd \\\<!--", "Literal ``<!--``", r"Even \\" ]):
+            body = "\n".join("- " + item for item in items)
+            if items != escaped:
+                body += "<!-- hidden -->\n<!-- omitted\n- private\n-->"
+            log.write_text(prefix + body + "\n", encoding="utf-8")
+            preview = run("--phase", "release", action="preview")
+            if [line[2:] for line in preview.splitlines() if line.startswith("- ")] != items:
+                errors.append(f"C1: escaped or commented text changed: {preview}")
+            flags = ["--phase", "release", "--impact", "visible"]
+            for item in items:
+                flags.extend(["--entry", item])
+            run(*flags)
+            run(*flags, "--entry", "private", expected=1)
+        log.write_text(prefix + "- before <!-- unfinished\n", encoding="utf-8")
+        run("--phase", "release", action="preview", expected=1)
         log.write_text(header + history, encoding="utf-8")
         run(expected=1)
         version.write_text("1.1.0-rc.1", encoding="utf-8")
@@ -1679,6 +1745,7 @@ def main() -> int:
     test_domain_aliases(errors)
     test_linked_workflows(errors)
     test_linked_directory(errors)
+    test_project_output_scope(errors)
     test_form_conflicts(errors)
     test_check_workflow(errors)
     test_workflow_discovery_and_generation(errors)
