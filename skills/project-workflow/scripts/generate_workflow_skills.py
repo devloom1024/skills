@@ -185,6 +185,10 @@ def sync_workflow_skills(
     expected: dict[str, tuple[Path, str, str]] = {}
     for wf_file in workflow_files:
         data = check_workflow.read_yaml_file(wf_file, 'workflow')
+        if wf_file.parent.parts[-2:] == ('.agents', 'workflows'):
+            check_workflow.validate_entrypoint(data, wf_file.stem)
+            active, _ = check_workflow.find_workflow_file(wf_file.stem, wf_file.parent.parent.parent)
+            check_workflow.require(active == wf_file.resolve(), f'{wf_file} is shadowed by {active}')
         skill_name, skill_md, openai_yaml = render_workflow_skill(data, prefix=prefix)
         if skill_name in expected:
             prev_file = expected[skill_name][0]

@@ -419,6 +419,67 @@ def test_check_docs(errors: list[str]) -> None:
             )
 
 
+def test_doc_domains(errors: list[str]) -> None:
+    template = SKILLS_DIR / "project-docs/assets/templates/doc-rules.json"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        (root / "AGENTS.md").write_text("# Rules", encoding="utf-8")
+        (root / "docs").mkdir()
+        (root / "docs/AGENTS.md").write_text("# Docs", encoding="utf-8")
+        report, code = check_docs.Audit(root, check_docs.load_config(root, None)).run()
+        if code or "domains" in report["scope"] or report["scope"]["files_checked"] != 2:
+            errors.append(f"unexpected default document audit: {report}")
+
+        cfg = check_docs.load_config(root, template)
+        for directory in ("design", "behavior", "status", "evidence", "decisions"):
+            folder = root / "handbook" / directory
+            folder.mkdir(parents=True)
+            (folder / "index.md").write_text("# Content", encoding="utf-8")
+        (root / "handbook/index.md").write_text("# Guide", encoding="utf-8")
+        (root / "handbook/plan.md").write_text("# Plan", encoding="utf-8")
+        (root / "data").mkdir()
+        source = root / "data/tasks.yaml"
+        source.write_text("tasks: []", encoding="utf-8")
+        page = root / "handbook/status/index.md"
+        page.write_text("# Status\n<!-- tasks -->\nNone\n<!-- /tasks -->", encoding="utf-8")
+        report, code = check_docs.Audit(root, cfg).run()
+        if code or report["scope"].get("generated_blocks") != cfg["generated_blocks"]:
+            errors.append(f"custom domain example failed: {report}")
+
+        block = cfg["generated_blocks"][0]
+        invalid = [
+            {"domains": {}}, {"domains": [{"name": "x", "file": "../x"}]},
+            {"domains": cfg["domains"] + [{"name": "design", "file": "other.md"}]},
+            {"domains": cfg["domains"] + [{"name": "nested", "file": block["page"]}]},
+            {"domains": cfg["domains"] + [{"name": "alias", "file": "data/tasks.yaml"}]},
+            {"exclude": ["data/**"]}, {"exclude": [block["page"]]},
+            {"generated_blocks": [{**block, "page": "other.md"}]},
+            {"generated_blocks": [{**block, "source": "missing"}]},
+            {"generated_blocks": [{**block, "source": "roadmap"}]},
+            {"generated_blocks": [{**block, "end": block["start"]}]},
+            {"generated_blocks": [{**block, "typo": True}]},
+        ]
+        rules = root / "rules.json"
+        for override in invalid:
+            rules.write_text(json.dumps({**cfg, **override}), encoding="utf-8")
+            try:
+                check_docs.load_config(root, rules)
+            except ValueError:
+                continue
+            errors.append(f"invalid document mapping accepted: {override}")
+
+        source.unlink()
+        page.write_text("<!-- tasks -->\n[bad](absent.md)\nTODO: fill\n<!-- /tasks -->", encoding="utf-8")
+        report, code = check_docs.Audit(root, {**cfg, "generated_blocks": [block, block]}).run()
+        expected = {"domain-file", "generated-overlap", "local-link", "placeholder"}
+        if code != 1 or {item["code"] for item in report["findings"]} != expected:
+            errors.append(f"generated content checks lost: {report}")
+        page.write_text("<!-- /tasks -->\n<!-- tasks -->", encoding="utf-8")
+        report, code = check_docs.Audit(root, cfg).run()
+        if code != 1 or not any(item["code"] == "generated-markers" for item in report["findings"]):
+            errors.append(f"reversed generated markers accepted: {report}")
+
+
 def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
     allowed_external_skills = allowed_pstack_skills | {"write-notes-like-deepseek"}
@@ -1162,10 +1223,23 @@ def test_workflow_discovery_and_generation(errors: list[str]) -> None:
                 or not by_name["pr-delivery"]["overrides_builtin"]
                 or "custom_flow" not in by_name
                 or by_name["custom_flow"]["source"] != "project"
+                or by_name["custom_flow"]["skill_name"] != "wf-custom-flow"
                 or "docs-init" not in by_name
                 or by_name["docs-init"]["source"] != "builtin"
             ):
                 errors.append(f"check_workflow --list-workflows unexpected entries: {by_name}")
+
+        alias = wf_dir / "alias.yml"
+        alias.write_bytes((wf_dir / "custom_flow.yml").read_bytes())
+        listing = check_workflow.list_workflows(project_root=proj)
+        if any(item["valid"] for item in listing["workflows"] if item["name"] == "alias"):
+            errors.append("workflow discovery accepted a mismatched file name")
+        for command in ([check_script, "--workflow", "alias", "--project-root", proj],
+                        [gen_script, alias, "--out", proj / "invalid"]):
+            result = subprocess.run([sys.executable, *command, "--json"], capture_output=True, text=True)
+            if result.returncode != 1 or "file stem" not in result.stdout:
+                errors.append(f"invalid project entry point accepted: {result.stdout} {result.stderr}")
+        alias.unlink()
 
         # 3. Project-side thin skill generation, --check drift/extra/stale detection, --clean safety, and overwrite guard.
         out_skills = proj / ".agents/skills"
@@ -1214,6 +1288,9 @@ def test_workflow_discovery_and_generation(errors: list[str]) -> None:
             extra_file.unlink()
 
             # Stale generated directory is detected by --check and removed by --clean without touching manual skill.
+            stale = generate_workflow_skills.sync_workflow_skills([wf_dir / "pr-delivery.yml"], out_skills, check=True)
+            if stale["ok"] or not any("wf-custom-flow/ (stale" in path for path in stale["drifted"]):
+                errors.append(f"stale shortcut was missed: {stale}")
             clean_proc = subprocess.run(
                 [sys.executable, str(gen_script), str(wf_dir / "pr-delivery.yml"), "--out", str(out_skills), "--clean", "--json"],
                 capture_output=True,
@@ -1252,6 +1329,7 @@ def main() -> int:
     test_cross_skill_isolation(errors)
     test_atomic_skill_external_isolation(errors)
     test_check_docs(errors)
+    test_doc_domains(errors)
     test_check_workflow(errors)
     test_workflow_discovery_and_generation(errors)
 
