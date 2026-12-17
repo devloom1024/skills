@@ -1,10 +1,10 @@
 version: 2
 name: pr-delivery
-description: 纯本仓 PR 交付前检查与文档收尾剧本：先执行独立代码评审，评审清零后按需同步系统现状文档并完成治理体检（零外部依赖）。
+description: 独立代码评审通过后按需同步现状文档并完成治理体检。仅在获授权执行 GitHub PR 交付时，由交付会话按 project-workflow 执行契约中的「GitHub PR 检查等待」核验必验检查并汇总结果。
 skill:
   display_name: PR 交付收尾工作流
-  short_description: 独立代码评审、现状文档同步与治理体检的 PR 交付收尾剧本
-  description: Use when running the end-to-end pr-delivery workflow for pre-merge isolated code review, reference doc synchronization, and documentation governance checks. Do not use for standalone single-skill code review or direct doc edits outside PR delivery.
+  short_description: PR 独立评审、文档同步与治理体检，按授权跟踪 GitHub 必验检查
+  description: Use when running the end-to-end pr-delivery workflow for pre-merge isolated code review, reference doc synchronization, documentation governance checks, and optional tracking of GitHub checks during authorized PR delivery. Do not use for standalone single-skill code review or direct doc edits outside PR delivery.
 
 steps:
   - id: review
