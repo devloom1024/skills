@@ -8,7 +8,8 @@
 
 | Skill | 介绍 |
 | --- | --- |
-| [project-docs](skills/project-docs/SKILL.md) | 定义项目文档目录协议、五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
+| [project-governance](skills/project-governance/SKILL.md) | 复用或初始化 PR 模板、Bug / Feature / Task 表单、贡献指南和仓库协作规范，支持项目自定义字段、单一版本源、Keep a Changelog 与 Release Notes 预览。 |
+| [project-docs](skills/project-docs/SKILL.md) | 支持[原位文档域与生成区块映射](skills/project-docs/references/core/check-docs.md#沿用项目目录与生成源)，定义五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
 | [project-workflow](skills/project-workflow/SKILL.md) | 面向 AI 编程 Agent（如 Codex、Claude Code）的 v2 多 Skill 协作工作流运行时内核：定义 YAML 语法与执行硬纪律（阶段交付物、完成判据、确认门禁、`context: isolated` + `session: reuse` 控本、有界循环与外部 Skill 预检授权安装），并提供可用工作流动态查询（`--list-workflows`）、按名解析（`--workflow <name>`）与薄封装快捷 Skill 生成脚本（`generate_workflow_skills.py`）。 |
 
 ### 工作流快捷入口（薄封装，由 YAML 自动生成）
@@ -21,6 +22,7 @@
 | [wf-docs-migrate](skills/wf-docs-migrate/SKILL.md) | `docs-migrate` | 零外部依赖：旧文档树盘点、分步高保真迁移、独立复核与旧树清理。 |
 | [wf-docs-audit](skills/wf-docs-audit/SKILL.md) | `docs-audit` | 零外部依赖：独立视角文档漂移审计、确认范围与有界修复复检。 |
 | [wf-code-cleanup](skills/wf-code-cleanup/SKILL.md) | `code-cleanup` | 零外部依赖：保义务代码简化配合独立评审与有界修正循环。 |
+| [wf-release](skills/wf-release/SKILL.md) | `release` | 核验版本、变更记录及同一候选的交付证据，输出本地 Release Notes 预览。实际发布另行授权。 |
 | [wf-pr-delivery](skills/wf-pr-delivery/SKILL.md) | `pr-delivery` | 零外部依赖：PR 合并前独立代码评审、现状文档同步与治理体检。 |
 | [wf-incident-to-standards](skills/wf-incident-to-standards/SKILL.md) | `incident-to-standards` | 零外部依赖：证据驱动事故复盘、人工确认后沉淀工程规范与 `AGENTS.md` 摘要。 |
 | [wf-bug-fix-pstack](skills/wf-bug-fix-pstack/SKILL.md) | `bug-fix-pstack` | 联动 `pstack`：根因排查与历史考古、TDD 复现修复、独立爆炸半径与评审闭环。 |
@@ -46,7 +48,7 @@
 
 ## 可选外部 Skill 搭配（统一收口于 `project-workflow`，非前置依赖）
 
-**推荐从基础功能起步**：本仓全部 8 个原子 Skill 均零 `pstack` 外部耦合，6 条纯本仓工作流（文档治理：`docs-init`、`docs-migrate`、`docs-audit`；质量与复盘：`code-cleanup`、`pr-delivery`、`incident-to-standards`）均**零外部依赖、开箱即用**；外部 `pstack` Skill 统一由 `project-workflow` 管理来源清单与按需授权安装，不会强塞进原子 Skill 或全量预装：
+**推荐从基础功能起步**：本仓全部 9 个原子 Skill 均零 `pstack` 外部耦合，7 条纯本仓工作流（文档治理：`docs-init`、`docs-migrate`、`docs-audit`；质量与复盘：`code-cleanup`、`pr-delivery`、`release`、`incident-to-standards`）均**零外部依赖、开箱即用**；外部 `pstack` Skill 统一由 `project-workflow` 管理来源清单与按需授权安装，不会强塞进原子 Skill 或全量预装：
 
 - **决策记录（外部 Notes 专项插槽）**：`write-notes-like-deepseek`（`czm15053/write-notes-like-deepseek`）作为本套体系专属的 `.agents/notes/` 写作与生命周期收口 Skill（不重复造轮子），由 `project-docs` 保留适配入口并已直接编入 `optimize-pstack` / `feature-dev-pstack`；已有 `docs/decisions/` / `docs/adr/` 优先沿用，离线或未安装外部 Skill 时回退项目内轻量 ADR 兜底，同一项目不并存两套。
 - **可选 `pstack` 专项补位**（来自 `backnotprop/pstack`，统一在 `project-workflow` 中编排或定制选用）：

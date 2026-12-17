@@ -24,7 +24,7 @@ python3 scripts/check_docs.py . --config docs/doc-rules.json --json
 
 ## 配置文件与篇幅预算
 
-正式采用时显式创建 `docs/doc-rules.json`（省略 `--config` 仅用于临时摸底，默认检查 `AGENTS.md` 与 `docs/AGENTS.md` 且无预算上限）：
+省略 `--config` 时默认检查 `AGENTS.md` 与 `docs/AGENTS.md`，无预算上限。已有规则文件可用 `--config` 指定，路径相对项目根或使用绝对路径。以下是默认布局的配置示例。
 
 ```json
 {
@@ -37,12 +37,43 @@ python3 scripts/check_docs.py . --config docs/doc-rules.json --json
 }
 ```
 
-- **字段校验与一致性**：仅允许 `required_files`、`exclude`、`budgets` 三个顶层键；路径必须为规范的仓库相对 POSIX 路径，禁止 `..` 越界；被列入 `required_files` 或 `budgets` 的文件若同时命中排除规则会直接报错（防止误屏蔽受管文档）。凡列入 `budgets` 的核心常驻入口文件（如 `AGENTS.md`、`docs/AGENTS.md`、`docs/architecture.md` 等），应当同步列入 `required_files`，避免入口被误删时仅跳过预算检查。
+- **字段校验与一致性**：支持 `required_files`、`exclude`、`budgets` 和可选的 `domains`、`generated_blocks`，拒绝未知或重复键；路径必须为规范的仓库相对 POSIX 路径，禁止 `..` 越界；被列入 `required_files` 或 `budgets` 的文件若同时命中排除规则会直接报错（防止误屏蔽受管文档）。凡列入 `budgets` 的核心常驻入口文件（如 `AGENTS.md`、`docs/AGENTS.md`、`docs/architecture.md` 等），应当同步列入 `required_files`，避免入口被误删时仅跳过预算检查。
 - **计量口径**：`words` 按空白分词计量纯英文文档；`mixed` 按“单个 CJK 字符 + 非 CJK 词数”计量中文或中英混排文档（覆盖含代码块在内的全文，不等同于模型 Token 数）。预算按确切文件路径逐一配置，新增或移动常驻文档时同步更新（超限处置原则见 [目录与导航总览](overview.md#篇幅与自动检查)）。
+
+## 沿用项目目录与生成源
+
+[配置示例](../../assets/templates/doc-rules.json) 分别登记行为规范、实现状态、验证证据、设计、ADR、路线图和任务源。按项目规则替换目录与必读入口，合并已有预算和排除项。`required_files` 用于 Markdown，追踪数据单独声明为文件域。
+
+- `domains` 每项用唯一 `name` 表示正文归属，任选 `directory` 或 `file` 指定仓库内的字面路径。目录应有实际扫描的 Markdown，文件应为普通文件。路径互斥，父子域重叠时改列互斥的子目录或单文件。目录内已扫描的页面和显式文件按设备与文件号检查跨域别名，指向同一文件的符号链接、硬链接与大小写别名均会报错。未映射页面仍接受常规检查。
+- `generated_blocks` 每项以 `source` 指向非 Markdown 文件域名，`page` 位于一个正文域内。`start` 和 `end` 各自精确匹配一整行，必须唯一、有序且各区间互斥。允许同源多页、同页多块。区间外正文由页面所属域维护，区间内只改源后重建。链接、占位符和预算仍覆盖全页。
+- 在项目规则中记录生成命令、负责角色与新鲜度检查。检查器在 `scope` 中报告声明，核验来源文件存在及标记结构。数据格式、内容一致性、来源完备性与语义重复由项目工具和复核负责。保留原命令和退出码，将补充检查串入现有入口。独立验收基线由原责任方维护。
+
+从本 Skill 根目录运行以下最小样例，实际接入时沿用项目命令。
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import subprocess, sys, tempfile
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for folder in ("design", "behavior", "status", "evidence", "decisions"):
+        (root / "handbook" / folder).mkdir(parents=True)
+        (root / "handbook" / folder / "index.md").write_text("# " + folder)
+    (root / "AGENTS.md").write_text("See [guide](handbook/index.md)")
+    (root / "handbook/index.md").write_text("[Status](status/index.md)")
+    (root / "handbook/plan.md").write_text("# Roadmap")
+    (root / "data").mkdir()
+    (root / "data/tasks.yaml").write_text("tasks: []")
+    (root / "handbook/status/index.md").write_text("# Status\n<!-- tasks -->\nNone\n<!-- /tasks -->\n")
+    rules = Path("assets/templates/doc-rules.json").resolve()
+    subprocess.run([sys.executable, "scripts/check_docs.py", tmp, "--config", rules, "--json"], check=True)
+PY
+```
 
 ## 正式契约检查衔接
 
-`check_docs.py` 只负责 Markdown 文档。当项目包含正式契约时，应在本地检查入口及已有 CI 中串联对应工具链校验：
+当项目包含正式契约时，应在本地检查入口及已有 CI 中串联对应工具链校验：
 - **HTTP OpenAPI**：校验拆分 YAML 语法、外部 `$ref` 解析、`openapi.bundle.yaml` 新鲜度及路由/契约一致性（契约规范见独立 Skill `system-design`）。
 - **Protobuf / GraphQL / JSON Schema / SQL**：复用项目既有的 `buf lint`、schema 编译器或迁移演练命令，区分静态契约通过与运行时集成通过。
 

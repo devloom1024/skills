@@ -419,6 +419,367 @@ def test_check_docs(errors: list[str]) -> None:
             )
 
 
+def test_doc_domains(errors: list[str]) -> None:
+    template = SKILLS_DIR / "project-docs/assets/templates/doc-rules.json"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        (root / "AGENTS.md").write_text("# Rules", encoding="utf-8")
+        (root / "docs").mkdir()
+        (root / "docs/AGENTS.md").write_text("# Docs", encoding="utf-8")
+        report, code = check_docs.Audit(root, check_docs.load_config(root, None)).run()
+        if code or "domains" in report["scope"] or report["scope"]["files_checked"] != 2:
+            errors.append(f"unexpected default document audit: {report}")
+
+        cfg = check_docs.load_config(root, template)
+        for directory in ("design", "behavior", "status", "evidence", "decisions"):
+            folder = root / "handbook" / directory
+            folder.mkdir(parents=True)
+            (folder / "index.md").write_text("# Content", encoding="utf-8")
+        (root / "handbook/index.md").write_text("# Guide", encoding="utf-8")
+        (root / "handbook/plan.md").write_text("# Plan", encoding="utf-8")
+        (root / "data").mkdir()
+        source = root / "data/tasks.yaml"
+        source.write_text("tasks: []", encoding="utf-8")
+        page = root / "handbook/status/index.md"
+        page.write_text("# Status\n<!-- tasks -->\nNone\n<!-- /tasks -->", encoding="utf-8")
+        report, code = check_docs.Audit(root, cfg).run()
+        if code or report["scope"].get("generated_blocks") != cfg["generated_blocks"]:
+            errors.append(f"custom domain example failed: {report}")
+
+        block = cfg["generated_blocks"][0]
+        invalid = [
+            {"domains": {}}, {"domains": [{"name": "x", "file": "../x"}]},
+            {"domains": cfg["domains"] + [{"name": "design", "file": "other.md"}]},
+            {"domains": cfg["domains"] + [{"name": "nested", "file": block["page"]}]},
+            {"domains": cfg["domains"] + [{"name": "alias", "file": "data/tasks.yaml"}]},
+            {"exclude": ["data/**"]}, {"exclude": [block["page"]]},
+            {"generated_blocks": [{**block, "page": "other.md"}]},
+            {"generated_blocks": [{**block, "source": "missing"}]},
+            {"generated_blocks": [{**block, "source": "roadmap"}]},
+            {"generated_blocks": [{**block, "end": block["start"]}]},
+            {"generated_blocks": [{**block, "typo": True}]},
+        ]
+        rules = root / "rules.json"
+        for override in invalid:
+            rules.write_text(json.dumps({**cfg, **override}), encoding="utf-8")
+            try:
+                check_docs.load_config(root, rules)
+            except ValueError:
+                continue
+            errors.append(f"invalid document mapping accepted: {override}")
+
+        source.unlink()
+        page.write_text("<!-- tasks -->\n[bad](absent.md)\nTODO: fill\n<!-- /tasks -->", encoding="utf-8")
+        report, code = check_docs.Audit(root, {**cfg, "generated_blocks": [block, block]}).run()
+        expected = {"domain-file", "generated-overlap", "local-link", "placeholder"}
+        if code != 1 or {item["code"] for item in report["findings"]} != expected:
+            errors.append(f"generated content checks lost: {report}")
+        page.write_text("<!-- /tasks -->\n<!-- tasks -->", encoding="utf-8")
+        report, code = check_docs.Audit(root, cfg).run()
+        if code != 1 or not any(item["code"] == "generated-markers" for item in report["findings"]):
+            errors.append(f"reversed generated markers accepted: {report}")
+
+
+def test_domain_aliases(errors: list[str]) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        first = root / "book/status.md"
+        alias = root / "other/second.md"
+        first.parent.mkdir()
+        alias.parent.mkdir()
+        first.write_text("# Status", encoding="utf-8")
+        book = {"name": "status", "directory": "book"}
+        other = {"name": "other", "directory": "other"}
+        explicit = {"name": "page", "file": "book/status.md"}
+
+        def check(domains, expected):
+            rules = root / "rules.json"
+            rules.write_text(json.dumps({"required_files": [], "domains": domains}), encoding="utf-8")
+            report, code = check_docs.Audit(root, check_docs.load_config(root, rules)).run()
+            actual = [item["code"] for item in report["findings"]]
+            if code != int(bool(expected)) or actual != expected:
+                errors.append(f"domain ownership {domains}: expected {expected}, got {code}, {actual}")
+
+        alias.symlink_to(first)
+        check([book, other], ["domain-alias"])
+        check([other, explicit], ["domain-alias"])
+        alias.unlink()
+        alias.hardlink_to(first)
+        check([book, other], ["domain-alias"])
+        check([explicit, other], ["domain-alias"])
+        check([explicit, {"name": "second", "file": "other/second.md"}], ["domain-alias"])
+        alias.unlink()
+        alias.write_bytes(first.read_bytes())
+        check([book, other], [])
+        lower = root / "plan.yaml"
+        upper = root / "PLAN.yaml"
+        lower.write_text("tasks: []", encoding="utf-8")
+        if not upper.exists():
+            upper.write_bytes(lower.read_bytes())
+        check([{"name": "one", "file": lower.name}, {"name": "two", "file": upper.name}],
+              ["domain-alias"] if upper.samefile(lower) else [])
+
+
+def test_linked_workflows(errors: list[str]) -> None:
+    scripts = SKILLS_DIR / "project-workflow/scripts"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        folder = root / ".agents/workflows"
+        folder.mkdir(parents=True)
+        output = root / ".agents/skills"
+        manual = output / "manual/SKILL.md"
+        manual.parent.mkdir(parents=True)
+        manual.write_text("# Manual", encoding="utf-8")
+        target = root / "flows/external.yml"
+        target.parent.mkdir()
+        workflow = "version: 2\nname: {}\nsteps:\n  - id: audit\n    skills:\n      - name: code-review\n        instruction: Check.\n"
+        target.write_text(workflow.format("external"), encoding="utf-8")
+        link = folder / "linked.yml"
+        link.symlink_to("../../flows/external.yml")
+
+        def cli(script, expected, *args):
+            result = subprocess.run([sys.executable, scripts / script, *args, "--json"], cwd=root,
+                                    capture_output=True, text=True)
+            if result.returncode != expected:
+                errors.append(f"{script} {args}: expected {expected}, got {result.returncode}: {result.stdout} {result.stderr}")
+            return json.loads(result.stdout)
+
+        generator = "generate_workflow_skills.py"
+        checker = "check_workflow.py"
+        seed = folder / "seed.yml"
+        seed.write_text(workflow.format("seed"), encoding="utf-8")
+        cli(generator, 0, seed)
+        seed.unlink()
+        (folder / "early.yml").write_text(workflow.format("early"), encoding="utf-8")
+
+        def snapshot():
+            result = {}
+            for path in [output, *output.rglob("*")]:
+                stat = path.lstat()
+                data = path.read_bytes() if path.is_file() else None
+                result[path] = (stat.st_ino, stat.st_mtime_ns, data)
+            return result
+
+        before = snapshot()
+        listing = cli(checker, 0, "--list-workflows")["workflows"]
+        if [item["valid"] for item in listing if item["name"] == "linked"] != [False]:
+            errors.append("invalid linked workflow discovery")
+        cli(checker, 1, "--workflow", "linked")
+        cli(checker, 2, "--workflow", "external")
+        aliases = [folder, folder / ".." / "workflows"]
+        upper = folder.with_name("WORKFLOWS")
+        if upper.exists() and upper.samefile(folder):
+            aliases.append(upper)
+        for linked in (True, False):
+            if not linked:
+                link.unlink()
+                link.write_bytes(target.read_bytes())
+            for directory in aliases:
+                entry = directory / link.name
+                for inputs in [(directory,), (entry,), (target, entry)]:
+                    for flags in [(), ("--clean",), ("--check",)]:
+                        result = cli(generator, 1, *inputs, *flags)
+                        if "file stem" not in str(result.get("errors")) or snapshot() != before:
+                            errors.append(f"invalid workflow accepted or output changed: {inputs} {flags}")
+                missing = root / "absent"
+                cli(generator, 1, directory, "--out", missing, "--clean")
+                if missing.exists():
+                    errors.append("invalid workflow created an output directory")
+        link.unlink()
+        link.symlink_to("../../flows/external.yml")
+        target.write_text(workflow.format("linked"), encoding="utf-8")
+        for directory in aliases:
+            cli(generator, 0, directory, "--clean")
+            cli(generator, 0, directory, "--check")
+            cli(generator, 0, directory / "linked.yml", folder / "early.yml", "--check")
+        selected = cli(checker, 0, "--workflow", "linked")
+        if (selected["workflow_source"] != "project" or Path(selected["workflow_path"]) != target
+                or "--workflow linked" not in (output / "wf-linked/SKILL.md").read_text(encoding="utf-8")
+                or snapshot()[manual] != before[manual] or (output / "wf-seed").exists()):
+            errors.append("valid linked workflow generation, resolution or cleanup failed")
+
+
+def test_linked_directory(errors):
+    scripts = SKILLS_DIR / "project-workflow/scripts"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        agents = root / ".agents"
+        (agents / "sub").mkdir(parents=True)
+        folder = agents / "workflows"
+        metadata = root / "metadata"
+        metadata.mkdir()
+        folder.symlink_to("../metadata", target_is_directory=True)
+        equivalent = agents / "sub/../workflows"
+        target = root / "external.yml"
+        entry = metadata / "linked.yml"
+        output = agents / "skills"
+        manual = output / "manual/SKILL.md"
+        manual.parent.mkdir(parents=True)
+        manual.write_text("# Handwritten", encoding="utf-8")
+        template = "version: 2\nname: {}\nsteps:\n  - id: audit\n    skills:\n      - name: code-review\n        instruction: Check.\n"
+
+        def invoke(script, *args):
+            return subprocess.run([sys.executable, "-BS", scripts / script, *args, "--json"], cwd=root,
+                                  text=True, capture_output=True)
+
+        def generate(*args):
+            return invoke("generate_workflow_skills.py", *args)
+
+        def snapshot():
+            result = {}
+            for path in [output, *output.rglob("*")]:
+                info = path.lstat()
+                result[path] = (info.st_ino, info.st_mtime_ns, path.read_bytes() if path.is_file() else None)
+            return result
+
+        seed = metadata / "obsolete.yml"
+        seed.write_text(template.format("obsolete"), encoding="utf-8")
+        if generate(folder).returncode:
+            errors.append("could not initialize linked directory fixture")
+            return
+        seed.unlink()
+        early = metadata / "early.yml"
+        early.write_text(template.format("early"), encoding="utf-8")
+        target.write_text(template.format("external"), encoding="utf-8")
+        before = snapshot()
+        for linked in (True, False):
+            if linked:
+                entry.symlink_to("../external.yml")
+            else:
+                entry.write_bytes(target.read_bytes())
+            for directory in (folder, equivalent, metadata):
+                item = directory / entry.name
+                for inputs in [(directory,), (item,), (early, item)]:
+                    for mode in [(), ("--check",), ("--clean",)]:
+                        result = generate(*inputs, *mode)
+                        if result.returncode != 1 or "file stem" not in result.stdout or snapshot() != before:
+                            errors.append(f"R2: {linked=} {inputs} {mode}: rc={result.returncode}, preserved={snapshot() == before}")
+            entry.unlink()
+        entry.symlink_to("../external.yml")
+        target.write_text(template.format("linked"), encoding="utf-8")
+        for directory in (folder, equivalent, metadata):
+            for inputs in [(directory,), (directory / entry.name, early)]:
+                if generate(*inputs, "--clean").returncode or generate(*inputs, "--check").returncode:
+                    errors.append(f"R2: valid linked directory rejected: {inputs}")
+        checker = "check_workflow.py"
+        found = json.loads(invoke(checker, "--list-workflows").stdout)["workflows"]
+        selected = json.loads(invoke(checker, "--workflow", "linked").stdout)
+        if (not any(row["name"] == "linked" and row["valid"] for row in found)
+                or not selected["valid"] or Path(selected["workflow_path"]) != target
+                or snapshot()[manual] != before[manual] or (output / "wf-obsolete").exists()):
+            errors.append("R2: linked directory discovery, resolution or cleanup failed")
+        foreign = root / "foreign/.agents/workflows/foreign.yml"
+        foreign.parent.mkdir(parents=True)
+        foreign.write_text(template.format("foreign"), encoding="utf-8")
+        before = snapshot()
+        for inputs in [(early, foreign), (foreign,)]:
+            if generate(*inputs, "--clean").returncode == 0 or snapshot() != before:
+                errors.append("R2: ambiguous project inputs or foreign output accepted")
+        extra = output / "wf-linked/handwritten.md"
+        extra.write_text("keep", encoding="utf-8")
+        before = snapshot()
+        if generate(early, "--clean").returncode == 0 or snapshot() != before:
+            errors.append("R2: cleanup damaged a directory with additional manual content")
+
+
+def test_missing_project_output(errors):
+    generator = SKILLS_DIR / "project-workflow/scripts/generate_workflow_skills.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        first = root / "A"
+        workflows = first / ".agents/workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "alpha.yml").write_text(
+            "version: 2\nname: alpha\nsteps:\n  - id: audit\n    skills:\n"
+            "      - name: code-review\n        instruction: Check.\n", encoding="utf-8")
+        insensitive = workflows.with_name("WORKFLOWS").is_dir()
+        cases = [".agents/skills", ".agents/sub/../SKILLS", ".agents/SkIlLs/deep/nested",
+                 ".AGENTS/SKILLS", "alias/SKILLS", "alias/skills/missing/child",
+                 "empty/.agents/SKILLS/deep", "missing/project/.agents/skills/nested"]
+
+        def snapshot(project):
+            state = {}
+            for path in [project, *project.rglob("*")]:
+                info = path.lstat()
+                content = path.read_bytes() if path.is_file() else None
+                state[path] = (info.st_dev, info.st_ino, info.st_mtime_ns, content)
+            return state
+
+        for mode in ("-B", "-BS"):
+            for flags in ([], ["--check"], ["--clean"]):
+                for name in cases:
+                    with tempfile.TemporaryDirectory(dir=root) as temp:
+                        other = Path(temp)
+                        (other / ".agents/workflows").mkdir(parents=True)
+                        (other / ".agents/sub").mkdir()
+                        (other / "empty").mkdir()
+                        (other / "manual.md").write_text("keep", encoding="utf-8")
+                        (other / "alias").symlink_to(".agents", target_is_directory=True)
+                        target = other / name
+                        before = snapshot(other)
+                        result = subprocess.run([sys.executable, mode, generator, workflows, "--out", target,
+                                                 "--json", *flags], cwd=first, capture_output=True, text=True)
+                        distinct = not insensitive and ("SKILLS" in name or "SkIlLs" in name)
+                        if distinct:
+                            if flags == ["--check"]:
+                                if "drifted" not in result.stdout or snapshot(other) != before:
+                                    errors.append(f"distinct output check failed: {name}")
+                            elif result.returncode or not (target / "wf-alpha/SKILL.md").is_file():
+                                errors.append(f"distinct output rejected: {name}, {result.stdout}")
+                        elif (result.returncode != 1 or "different project" not in result.stdout
+                              or snapshot(other) != before):
+                            errors.append(f"unexpected first write: {name}, {mode}, {flags}, {result.stdout}")
+
+
+def test_project_output_scope(errors):
+    generator = SKILLS_DIR / "project-workflow/scripts/generate_workflow_skills.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        first, second = root / "A", root / "B"
+        for project, name in ((first, "alpha"), (second, "obsolete")):
+            folder = project / ".agents/workflows"
+            folder.mkdir(parents=True)
+            (project / ".agents/sub").mkdir()
+            (folder / f"{name}.yml").write_text(
+                f"version: 2\nname: {name}\nsteps:\n  - id: audit\n    skills:\n"
+                "      - name: code-review\n        instruction: Check.\n", encoding="utf-8")
+
+        def generate(project, output, *flags):
+            return subprocess.run([sys.executable, "-B", generator, ".agents/workflows", "--out", output,
+                                   "--json", *flags], cwd=project, capture_output=True, text=True)
+
+        def snapshot():
+            result = {}
+            for path in [second, *second.rglob("*")]:
+                info = path.lstat()
+                data = path.read_bytes() if path.is_file() else None
+                result[path] = (info.st_dev, info.st_ino, info.st_mtime_ns, data)
+            return result
+
+        output = second / ".agents/skills"
+        alternate = second / ".agents/sub/../skills"
+        alias = first / "alias"
+        alias.symlink_to(second / ".agents", target_is_directory=True)
+        before = snapshot()
+        if generate(first, alternate, "--clean").returncode != 1 or snapshot() != before:
+            errors.append("foreign project output was created before validation")
+        generate(second, output).check_returncode()
+        manual = output / "manual/SKILL.md"
+        manual.parent.mkdir()
+        manual.write_text("# Manual", encoding="utf-8")
+        before = snapshot()
+        for target in (output, alternate, alias / "skills", output / "manual"):
+            for flags in ((), ("--check",), ("--clean",)):
+                result = generate(first, target, *flags)
+                if (result.returncode != 1 or "different project" not in result.stdout or snapshot() != before):
+                    errors.append(f"foreign output not protected: {target}, {flags}, {result.stdout}")
+        own = first / ".agents/sub/../skills"
+        generate(first, own, "--clean").check_returncode()
+        generate(first, own, "--check").check_returncode()
+        if snapshot() != before or not (own / "wf-alpha/SKILL.md").is_file():
+            errors.append("same-project generation did not preserve the other project")
+
+
 def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
     allowed_external_skills = allowed_pstack_skills | {"write-notes-like-deepseek"}
@@ -449,6 +810,11 @@ def test_check_workflow(errors: list[str]) -> None:
         "code-cleanup.yml": (
             ["simplify", "review_and_fix"],
             ["code-simplification", "code-review"],
+            False,
+        ),
+        "release.yml": (
+            ["version", "evidence", "preview"],
+            ["project-governance", "code-review"],
             False,
         ),
         "pr-delivery.yml": (
@@ -1162,10 +1528,23 @@ def test_workflow_discovery_and_generation(errors: list[str]) -> None:
                 or not by_name["pr-delivery"]["overrides_builtin"]
                 or "custom_flow" not in by_name
                 or by_name["custom_flow"]["source"] != "project"
+                or by_name["custom_flow"]["skill_name"] != "wf-custom-flow"
                 or "docs-init" not in by_name
                 or by_name["docs-init"]["source"] != "builtin"
             ):
                 errors.append(f"check_workflow --list-workflows unexpected entries: {by_name}")
+
+        alias = wf_dir / "alias.yml"
+        alias.write_bytes((wf_dir / "custom_flow.yml").read_bytes())
+        listing = check_workflow.list_workflows(project_root=proj)
+        if any(item["valid"] for item in listing["workflows"] if item["name"] == "alias"):
+            errors.append("workflow discovery accepted a mismatched file name")
+        for command in ([check_script, "--workflow", "alias", "--project-root", proj],
+                        [gen_script, alias, "--out", proj / "invalid"]):
+            result = subprocess.run([sys.executable, *command, "--json"], capture_output=True, text=True)
+            if result.returncode != 1 or "file stem" not in result.stdout:
+                errors.append(f"invalid project entry point accepted: {result.stdout} {result.stderr}")
+        alias.unlink()
 
         # 3. Project-side thin skill generation, --check drift/extra/stale detection, --clean safety, and overwrite guard.
         out_skills = proj / ".agents/skills"
@@ -1214,6 +1593,9 @@ def test_workflow_discovery_and_generation(errors: list[str]) -> None:
             extra_file.unlink()
 
             # Stale generated directory is detected by --check and removed by --clean without touching manual skill.
+            stale = generate_workflow_skills.sync_workflow_skills([wf_dir / "pr-delivery.yml"], out_skills, check=True)
+            if stale["ok"] or not any("wf-custom-flow/ (stale" in path for path in stale["drifted"]):
+                errors.append(f"stale shortcut was missed: {stale}")
             clean_proc = subprocess.run(
                 [sys.executable, str(gen_script), str(wf_dir / "pr-delivery.yml"), "--out", str(out_skills), "--clean", "--json"],
                 capture_output=True,
@@ -1244,6 +1626,160 @@ def test_workflow_discovery_and_generation(errors: list[str]) -> None:
                 errors.append(f"generate_workflow_skills should refuse overwriting manual skill (rc=2), got {collide_proc.returncode}")
 
 
+def governance_cli(errors, root, script, *args, expected=0):
+    tool = SKILLS_DIR / "project-governance/scripts" / script
+    result = subprocess.run([sys.executable, "-BS", tool, args[0], root, *args[1:]], capture_output=True, text=True)
+    if result.returncode != expected or "Traceback" in result.stderr:
+        errors.append(f"{script} {args}: expected {expected}, got {result.returncode}, {result.stderr}")
+    return result.stdout
+
+
+def test_governance(errors):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        script = "governance.py"
+        governance_cli(errors, root, script, "check", expected=1)
+        if list(root.iterdir()):
+            errors.append("read-only check created files")
+        governance_cli(errors, root, script, "init")
+        governance_cli(errors, root, script, "check")
+        pr = root / ".github/pull_request_template.md"
+        custom = root / "PULL_REQUEST_TEMPLATE.md"
+        pr.rename(custom)
+        custom.write_text("# Custom validation", encoding="utf-8")
+        forms = root / ".github/ISSUE_TEMPLATE"
+        (forms / "bug.yml").rename(forms / "defect.yml")
+        (forms / "task.yml").unlink()
+        cfg = root / "rules.json"
+        settings = {"paths": {"bug": ".github/ISSUE_TEMPLATE/defect.yml"},
+                    "required": {"pr": ["Custom"]}, "fields": {"task": {"area": "Area"}}}
+        cfg.write_text(json.dumps(settings), encoding="utf-8")
+        args = ("--config", cfg.name)
+        governance_cli(errors, root, script, "init", *args)
+        task = forms / "task.yml"
+        if "Area" not in task.read_text() or custom.read_text() != "# Custom validation" or pr.exists():
+            errors.append("custom fields or PR preservation failed")
+        if json.loads(governance_cli(errors, root, script, "init", *args))["created"]:
+            errors.append("second initialization changed files")
+        (root / "CONTRIBUTING.md").unlink()
+        for invalid in ({"paths": {"pr": "../escape.md"}}, {"fields": {"task": {"bad id": "x"}}},
+                        {"paths": {"pr": "CONTRIBUTING.md"}}, {"unexpected": True}):
+            cfg.write_text(json.dumps(invalid), encoding="utf-8")
+            governance_cli(errors, root, script, "init", *args, expected=1)
+        cfg.write_text(json.dumps(settings), encoding="utf-8")
+        task.write_text("name: Broken\nbody: []", encoding="utf-8")
+        governance_cli(errors, root, script, "init", *args, expected=1)
+        if (root / "CONTRIBUTING.md").exists():
+            errors.append("invalid configuration or form caused partial creation")
+
+
+def test_form_conflicts(errors):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        cfg = root / "rules.json"
+        script = "governance.py"
+        cfg.write_text(json.dumps({"paths": {"bug": ".github/ISSUE_TEMPLATE/config.yml"}}), encoding="utf-8")
+        for action in ("init", "check"):
+            governance_cli(errors, root, script, action, "--config", cfg.name, expected=1)
+        if (root / ".github").exists():
+            errors.append("G1: wrote files before rejecting reserved form path")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        forms = root / ".github/ISSUE_TEMPLATE"
+        forms.mkdir(parents=True)
+        custom = forms / "defect.yml"
+        original = "name: Bug\ndescription: Custom report\nbody:\n  - type: input\n    attributes: {label: Steps}\n"
+        custom.write_text(original, encoding="utf-8")
+        (forms / "config.yml").write_text("blank_issues_enabled: false\n", encoding="utf-8")
+        governance_cli(errors, root, script, "init")
+        if (forms / "bug.yml").exists() or custom.read_text() != original:
+            errors.append("G2: did not reuse existing form by its display name")
+        duplicate = forms / "custom.yml"
+        duplicate.write_text(original, encoding="utf-8")
+        for action in ("init", "check"):
+            governance_cli(errors, root, script, action, expected=1)
+        duplicate.unlink()
+        cfg = root / "rules.json"
+        cfg.write_text(json.dumps({"paths": {"bug": ".github/ISSUE_TEMPLATE/defect.yml"}}), encoding="utf-8")
+        for field in ("  - type: input\n    attributes: {label: Steps}\n",
+                      "  - type: dropdown\n    attributes: {label: Platform, options: [Mac, Mac]}\n"):
+            custom.write_text(original + field, encoding="utf-8")
+            governance_cli(errors, root, script, "check", "--config", cfg.name, expected=1)
+
+
+def test_changelog(errors):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        version = root / "VERSION"
+        log = root / "CHANGELOG.md"
+        version.write_text("1.0.0", encoding="utf-8")
+        (root / "Cargo.toml").write_text('[package]\nversion = "1.0.0"\n', encoding="utf-8")
+        (root / "package.json").write_text('{"version":"1.0.0"}', encoding="utf-8")
+
+        def run(*args, action="check", source="VERSION", expected=0):
+            return governance_cli(errors, root, "changelog.py", action, "--source", source, *args, expected=expected)
+
+        run(action="init")
+        run("--impact", "internal", "--reason", "tests only")
+        run("--impact", "internal", expected=1)
+        run("--impact", "visible", "--entry", "Export", expected=1)
+        run("--source", "package.json", expected=1)
+        pending = "## [Unreleased]\n### Added\n- Export\n"
+        log.write_text(pending, encoding="utf-8")
+        run(action="init")
+        run("--impact", "visible", "--entry", "Export")
+        run("--phase", "release", expected=1)
+        if log.read_text() != pending:
+            errors.append("existing changelog changed")
+        header = "## [Unreleased]\n"
+        release = "## [1.0.0] - 2026-01-01\n### Added\n- Export\n"
+        history = release + release.replace("1.0.0", "1.0.0-rc.10") + release.replace("1.0.0", "1.0.0-rc.2")
+        log.write_text(header + history, encoding="utf-8")
+        for source in ("VERSION", "Cargo.toml", "package.json"):
+            preview = run("--phase", "release", source=source, action="preview")
+            if preview.count("- Export") != 1 or "1.0.0" not in preview:
+                errors.append(f"invalid release preview for {source}")
+        entries = ["Support `<!--` markers", "Fix sync crash", "Support `-->` markers"]
+        source = header + release.replace("- Export", "\n".join("- " + item for item in entries))
+        log.write_text(source, encoding="utf-8")
+        preview = run("--phase", "release", action="preview")
+        if [line[2:] for line in preview.splitlines() if line.startswith("- ")] != entries:
+            errors.append(f"C1: preview lost entries: {preview}")
+        run("--phase", "release", "--impact", "visible", "--entry", entries[1])
+        run("--phase", "release", "--impact", "visible", "--entry", "Missing", "--entry", entries[0], expected=1)
+        run("--phase", "release", "--impact", "visible", "--entry", entries[0], "--entry", entries[1])
+        escaped = [r"Support \<!--", "Fix sync crash", "Support -->"]
+        prefix = header + "## [1.0.0] - 2026-01-01\n### Fixed\n"
+        for items in (escaped, [*escaped, r"Odd \\\<!--", "Literal ``<!--``", r"Even \\" ]):
+            body = "\n".join("- " + item for item in items)
+            if items != escaped:
+                body += "<!-- hidden -->\n<!-- omitted\n- private\n-->"
+            log.write_text(prefix + body + "\n", encoding="utf-8")
+            preview = run("--phase", "release", action="preview")
+            if [line[2:] for line in preview.splitlines() if line.startswith("- ")] != items:
+                errors.append(f"C1: escaped or commented text changed: {preview}")
+            flags = ["--phase", "release", "--impact", "visible"]
+            for item in items:
+                flags.extend(["--entry", item])
+            run(*flags)
+            run(*flags, "--entry", "private", expected=1)
+        log.write_text(prefix + "- before <!-- unfinished\n", encoding="utf-8")
+        run("--phase", "release", action="preview", expected=1)
+        log.write_text(header + history, encoding="utf-8")
+        run(expected=1)
+        version.write_text("1.1.0-rc.1", encoding="utf-8")
+        run()
+        run("--phase", "release", expected=1)
+        for invalid in (release + release, history.replace("rc.2", "rc.11"), release.replace("Added", "Other"),
+                        release.replace("1.0.0", "1.0.0-rc.01"), release.replace("01-01", "02-31"), header):
+            log.write_text(header + invalid, encoding="utf-8")
+            run(expected=1)
+        log.write_text(header, encoding="utf-8")
+        for invalid in ("1.0", "01.0.0", "1.0.0-", "1.0.0\n2.0.0"):
+            version.write_text(invalid, encoding="utf-8")
+            run(expected=1)
+
+
 def main() -> int:
     errors: list[str] = []
     skill_count = lint_skill_packages(errors)
@@ -1252,6 +1788,15 @@ def main() -> int:
     test_cross_skill_isolation(errors)
     test_atomic_skill_external_isolation(errors)
     test_check_docs(errors)
+    test_governance(errors)
+    test_changelog(errors)
+    test_doc_domains(errors)
+    test_domain_aliases(errors)
+    test_linked_workflows(errors)
+    test_linked_directory(errors)
+    test_project_output_scope(errors)
+    test_missing_project_output(errors)
+    test_form_conflicts(errors)
     test_check_workflow(errors)
     test_workflow_discovery_and_generation(errors)
 

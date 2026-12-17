@@ -1,0 +1,15 @@
+{
+  "required_files": ["AGENTS.md", "handbook/index.md"],
+  "domains": [
+    {"name": "design", "directory": "handbook/design"},
+    {"name": "specification", "directory": "handbook/behavior"},
+    {"name": "implementation", "directory": "handbook/status"},
+    {"name": "validation", "directory": "handbook/evidence"},
+    {"name": "adr", "directory": "handbook/decisions"},
+    {"name": "roadmap", "file": "handbook/plan.md"},
+    {"name": "tracking", "file": "data/tasks.yaml"}
+  ],
+  "generated_blocks": [
+    {"source": "tracking", "page": "handbook/status/index.md", "start": "<!-- tasks -->", "end": "<!-- /tasks -->"}
+  ]
+}

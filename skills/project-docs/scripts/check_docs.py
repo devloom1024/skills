@@ -28,7 +28,11 @@ EXCLUDED_PATHS = {
     ".windsurf/skills",
 }
 SKILL_INSTALL_DIR_RE = re.compile(r"\.[A-Za-z0-9_-]+/skills\Z")
-DEFAULTS = {"required_files": ["AGENTS.md", "docs/AGENTS.md"], "exclude": [], "budgets": {}}
+DEFAULTS = {
+    "required_files": ["AGENTS.md", "docs/AGENTS.md"], "exclude": [], "budgets": {},
+    "domains": [], "generated_blocks": [],
+}
+MARKDOWN = (".md", ".markdown")
 PLACEHOLDER_RE = re.compile(
     r"\{\{[^{}\n]+\}\}"
     r"|待填写"
@@ -55,13 +59,66 @@ def _matches_exclude(candidate, pattern):
     return False
 
 
+def validate_ownership(config):
+    if not isinstance(config["domains"], list) or not isinstance(config["generated_blocks"], list):
+        raise ValueError("domains and generated_blocks must be lists")
+    names, sources = set(), set()
+    directories, files = set(), set()
+    for domain in config["domains"]:
+        if not isinstance(domain, dict) or set(domain) not in ({"name", "directory"}, {"name", "file"}):
+            raise ValueError("each domain needs a name and either directory or file")
+        name = domain["name"]
+        if not isinstance(name, str) or not name.strip() or name != name.strip() or name in names:
+            raise ValueError(f"invalid or duplicate domain name: {name!r}")
+        names.add(name)
+        path = domain.get("directory", domain.get("file"))
+        if not safe_relative(path) or "\0" in path or ignored(path, config):
+            raise ValueError(f"invalid or excluded domain path: {path!r}")
+        target = PurePosixPath(path)
+        if any(target.is_relative_to(other) or other.is_relative_to(target) for other in directories | files):
+            raise ValueError(f"overlapping domain paths at {path}")
+        if "directory" in domain:
+            directories.add(target)
+        else:
+            files.add(target)
+            if target.suffix.lower() not in MARKDOWN:
+                sources.add(name)
+
+    for block in config["generated_blocks"]:
+        if not isinstance(block, dict) or set(block) != {"source", "page", "start", "end"}:
+            raise ValueError("each generated block needs source, page, start and end")
+        if not isinstance(block["source"], str) or block["source"] not in sources:
+            raise ValueError("generated block source must name a non-Markdown file domain")
+        page = block["page"]
+        if (not safe_relative(page) or "\0" in page or PurePosixPath(page).suffix.lower() not in MARKDOWN
+                or ignored(page, config)):
+            raise ValueError(f"invalid or excluded Markdown page: {page!r}")
+        target = PurePosixPath(page)
+        if target not in files and directories.isdisjoint(target.parents):
+            raise ValueError(f"expected a mapped, non-excluded Markdown page: {page!r}")
+        for marker in (block["start"], block["end"]):
+            if not isinstance(marker, str) or not marker.strip() or marker.splitlines() != [marker]:
+                raise ValueError("generated block markers must be nonempty single lines")
+        if block["start"] == block["end"]:
+            raise ValueError("generated block markers must be distinct")
+
+
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate configuration key: {key}")
+        result[key] = value
+    return result
+
+
 def load_config(root, filename):
     config = dict(DEFAULTS)
     if filename:
         path = Path(filename)
         if not path.is_absolute():
             path = root / path
-        supplied = json.loads(path.read_text(encoding="utf-8-sig"))
+        supplied = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys)
         if not isinstance(supplied, dict) or set(supplied) - set(DEFAULTS):
             raise ValueError("configuration must be an object with known keys only")
         config.update(supplied)
@@ -71,7 +128,7 @@ def load_config(root, filename):
     if not isinstance(config["budgets"], dict):
         raise ValueError("budgets must be an object")
     for path, item in config["budgets"].items():
-        if (not safe_relative(path) or PurePosixPath(path).suffix.lower() not in (".md", ".markdown")
+        if (not safe_relative(path) or PurePosixPath(path).suffix.lower() not in MARKDOWN
                 or not isinstance(item, dict) or set(item) != {"max", "metric"}
                 or type(item["max"]) is not int or item["max"] < 1
                 or item["metric"] not in ("words", "mixed")):
@@ -79,6 +136,7 @@ def load_config(root, filename):
     for path in config["required_files"] + list(config["budgets"]):
         if ignored(path, config):
             raise ValueError(f"required or budgeted file is excluded: {path}")
+    validate_ownership(config)
     return config
 
 
@@ -286,6 +344,57 @@ class Audit:
         except (OSError, RuntimeError):
             return False
 
+    def check_domains(self):
+        # stat follows file symlinks and distinguishes independent case variants.
+        owners = {}
+        for domain in self.config.get("domains", []):
+            if "directory" in domain:
+                directory = domain["directory"]
+                members = sorted(page for page in self.checked if page.startswith(directory + "/"))
+                if not members:
+                    self.add("domain-directory", "No Markdown checked under mapped directory", directory)
+            else:
+                relative = domain["file"]
+                path = self.root / relative
+                if not self.inside(path) or not path.is_file() or path.resolve() != path:
+                    self.add("domain-file", "Expected a regular project file without symlinks", relative)
+                    continue
+                if path.suffix.lower() in MARKDOWN and relative not in self.checked:
+                    self.add("domain-file", "Mapped Markdown was not checked", relative)
+                members = [relative]
+
+            for relative in members:
+                try:
+                    info = (self.root / relative).stat()
+                except OSError as error:
+                    self.operational = True
+                    self.add("read-error", str(error), relative)
+                    continue
+                identity = (info.st_dev, info.st_ino)
+                name = domain["name"]
+                owner, original = owners.setdefault(identity, (name, relative))
+                if owner != name:
+                    self.add("domain-alias", f"Domain {name!r} shares a file with {owner!r}: {original}", relative)
+
+    def check_blocks(self, relative, source):
+        blocks = [block for block in self.config["generated_blocks"] if block["page"] == relative]
+        if not blocks:
+            return
+        if (self.root / relative).is_symlink():
+            self.add("generated-page", "Generated page must not be a symlink", relative)
+            return
+        lines = source.splitlines()
+        spans = []
+        for block in blocks:
+            start, end = block["start"], block["end"]
+            if lines.count(start) != 1 or lines.count(end) != 1 or lines.index(start) >= lines.index(end):
+                self.add("generated-markers", f"Expected one ordered pair {start!r} ... {end!r}", relative)
+                continue
+            first, last = lines.index(start), lines.index(end)
+            if any(first <= right and last >= left for left, right in spans):
+                self.add("generated-overlap", "Generated blocks must be disjoint", relative, first + 1)
+            spans.append((first, last))
+
     def check_file(self, path):
         relative = path.relative_to(self.root).as_posix()
         if not self.inside(path):
@@ -299,6 +408,8 @@ class Audit:
             return
         self.count += 1
         self.checked.add(relative)
+        if self.config.get("generated_blocks"):
+            self.check_blocks(relative, source)
         budget = self.config["budgets"].get(relative)
         if budget:
             count = count_units(source, budget["metric"])
@@ -350,8 +461,11 @@ class Audit:
             directories[:] = kept
             for name in sorted(files):
                 path = base / name
-                if path.suffix.lower() in (".md", ".markdown") and not ignored(path.relative_to(self.root).as_posix(), self.config):
+                if path.suffix.lower() in MARKDOWN and not ignored(path.relative_to(self.root).as_posix(), self.config):
                     self.check_file(path)
+        self.check_domains()
+        for page in sorted({block["page"] for block in self.config.get("generated_blocks", [])} - self.checked):
+            self.add("generated-page", "Generated page was not checked", page)
         for relative in sorted(set(self.config["required_files"]) | set(self.config["budgets"])):
             if relative not in self.checked and (self.root / relative).is_file():
                 self.add("unscanned-file", "Explicitly required/budgeted file was not checked; inspect file type and directory links", relative)
@@ -369,6 +483,7 @@ class Audit:
                 "default_excluded_directories": sorted(EXCLUDED),
                 "default_excluded_paths": sorted(EXCLUDED_PATHS),
                 "budgeted_files": sorted(self.config["budgets"]),
+                **{key: self.config[key] for key in ("domains", "generated_blocks") if self.config.get(key)},
                 "notes_validation": False,
                 "semantic_validation": False,
                 "anchor_validation": False,

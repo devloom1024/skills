@@ -56,7 +56,12 @@ description: >-
 - **为自定义或内置工作流生成斜杠命令薄封装 Skill**（`wf-<name>`，零 YAML 副本，自动通过 `--workflow <name>` 激活）：
   ```sh
   python3 <skill-dir>/scripts/generate_workflow_skills.py .agents/workflows --out .agents/skills
+  python3 <skill-dir>/scripts/generate_workflow_skills.py .agents/workflows --out .agents/skills --check --json
   ```
+
+项目剧本入口文件名应与 `name` 一致，符号链接按链接名校验，同名 `.yml` 优先于 `.yaml`。生成前按名称预检并核对实际路径与来源。`--check` 按输入全集检查生成内容、额外文件和过期目录。分批生成先用独立输出目录，清理前确认目录归属与完整输入集合。项目目录按实际文件身份识别，混合项目输入、其他项目的 `.agents/skills` 目标及含额外文件的待清理目录会阻断写入。项目移除覆写后核对同名内置回退是否仍符合预期。依赖就绪、项目检查和证据有效性分别按预检及[执行契约](references/execution.md)确认。
+
+内置 [release](assets/workflows/release.yml) 可用 `/wf-release` 或 `--workflow release --resolve --json` 发现并预检。按[发布预览契约](references/execution.md#发布预览)固定版本与证据，输出本地草稿。
 
 ## 交付要求
 

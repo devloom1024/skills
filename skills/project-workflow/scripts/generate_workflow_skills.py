@@ -153,24 +153,80 @@ def collect_workflow_files(inputs: list[Path]) -> list[Path]:
     files: list[Path] = []
     seen: set[Path] = set()
     for src in sources:
-        resolved = src.resolve()
-        if resolved.is_dir():
+        # Preserve the project entry name until validation, even for linked files.
+        entry = src.absolute()
+        if entry.is_dir():
             candidates = sorted(
-                p for p in resolved.iterdir()
-                if p.is_file() and p.suffix.lower() in ('.yml', '.yaml')
+                path for path in entry.iterdir()
+                if path.suffix.lower() in ('.yml', '.yaml') and (path.is_file() or path.is_symlink())
             )
-            for item in candidates:
-                r_item = item.resolve()
-                if r_item not in seen:
-                    seen.add(r_item)
-                    files.append(r_item)
-        elif resolved.is_file():
-            if resolved not in seen:
-                seen.add(resolved)
-                files.append(resolved)
+        elif entry.is_file():
+            candidates = [entry]
         else:
             raise FileNotFoundError(f'workflow input not found: {src}')
+        for path in candidates:
+            if path not in seen:
+                seen.add(path)
+                files.append(path)
     return files
+
+
+def directory_folds_case(directory: Path) -> bool:
+    """Compare existing entries on the destination filesystem without creating a probe."""
+    device = directory.stat().st_dev
+    while True:
+        for entry in directory.iterdir():
+            if not entry.name.isascii() or entry.name.swapcase() == entry.name:
+                continue
+            alternate = entry.with_name(entry.name.swapcase())
+            try:
+                other = alternate.lstat()
+            except FileNotFoundError:
+                return False
+            original = entry.lstat()
+            if (other.st_dev, other.st_ino) != (original.st_dev, original.st_ino):
+                return False
+            # Distinct directory entries may be hard links to one inode.
+            return not any(item.name == alternate.name for item in directory.iterdir())
+        if directory.parent == directory or directory.parent.stat().st_dev != device:
+            raise check_workflow.InvalidWorkflow(f'cannot determine filename equivalence in {directory}')
+        directory = directory.parent
+
+
+def installation_component(path: Path, expected: str) -> bool:
+    if path.name == expected:
+        return True
+    if path.name.casefold() != expected:
+        return False
+    canonical = path.with_name(expected)
+    if path.exists() or canonical.exists():
+        return path.exists() and canonical.exists() and path.samefile(canonical)
+    parent = next(ancestor for ancestor in path.parents if ancestor.exists())
+    return directory_folds_case(parent)
+
+
+def checked_output(out_dir: Path, projects: set[Path]) -> Path:
+    """Check installation ownership before creating even the first missing directory."""
+    destination = out_dir.resolve()
+    if out_dir.is_symlink():
+        raise RuntimeError(f'refusing linked output directory: {out_dir}')
+    for path in (out_dir.absolute(), destination):
+        for parent in path.parents:
+            if not installation_component(parent, '.agents'):
+                continue
+            if parent.is_symlink():
+                raise RuntimeError(f'refusing linked installation directory: {parent}')
+            installation = parent / 'skills'
+            if installation.is_symlink() and destination.is_relative_to(installation.resolve()):
+                raise RuntimeError(f'refusing linked output directory: {installation}')
+            if not projects or path != destination:
+                continue
+            child = parent / destination.relative_to(parent).parts[0]
+            if installation_component(child, 'skills'):
+                owner = parent.parent
+                check_workflow.require(owner.is_dir() and any(owner.samefile(project) for project in projects),
+                                       'output belongs to a different project')
+    return destination
 
 
 def sync_workflow_skills(
@@ -183,8 +239,16 @@ def sync_workflow_skills(
     force: bool = False,
 ) -> dict:
     expected: dict[str, tuple[Path, str, str]] = {}
+    projects = set()
     for wf_file in workflow_files:
         data = check_workflow.read_yaml_file(wf_file, 'workflow')
+        project = check_workflow.entry_project(wf_file, out_dir)
+        if project is not None:
+            check_workflow.validate_entrypoint(data, wf_file.stem)
+            active, source = check_workflow.find_workflow_file(wf_file.stem, project)
+            check_workflow.require(source == 'project' and active.samefile(wf_file),
+                                   f'{wf_file} is shadowed by {active}')
+            projects.add(project)
         skill_name, skill_md, openai_yaml = render_workflow_skill(data, prefix=prefix)
         if skill_name in expected:
             prev_file = expected[skill_name][0]
@@ -193,7 +257,8 @@ def sync_workflow_skills(
             )
         expected[skill_name] = (wf_file, skill_md, openai_yaml)
 
-    out_resolved = out_dir.resolve()
+    check_workflow.require(len(projects) <= 1, 'cannot combine workflows from different projects')
+    out_resolved = checked_output(out_dir, projects)
     stale_dirs: list[Path] = []
     if out_resolved.is_dir():
         for child in sorted(out_resolved.iterdir()):
@@ -205,6 +270,9 @@ def sync_workflow_skills(
     removed: list[str] = []
 
     if check:
+        for path in [*(out_resolved / name for name in expected), *stale_dirs]:
+            if path.is_symlink() or any(child.is_symlink() for child in path.rglob('*')):
+                drifted.append(f'{path.name}/ (linked shortcut content)')
         for skill_name, (_, skill_md, openai_yaml) in sorted(expected.items()):
             target_dir = out_resolved / skill_name
             md_path = target_dir / 'SKILL.md'
@@ -231,13 +299,39 @@ def sync_workflow_skills(
             'removed': removed,
         }
 
-    out_resolved.mkdir(parents=True, exist_ok=True)
-    for skill_name, (_, skill_md, openai_yaml) in sorted(expected.items()):
-        target_dir = out_resolved / skill_name
-        if target_dir.exists() and not is_generated_skill_dir(target_dir) and not force:
+    # Validate the entire write/delete set before touching any output.
+    targets = [out_resolved / name for name in sorted(expected)]
+    for target_dir in targets + (stale_dirs if clean else []):
+        if target_dir.is_symlink() or (target_dir.exists() and not target_dir.is_dir()):
+            raise RuntimeError(f'unsafe shortcut directory: {target_dir}')
+        if any(path.resolve().is_relative_to(target_dir) for path in workflow_files):
+            raise RuntimeError(f'workflow input inside shortcut directory: {target_dir}')
+        if not target_dir.exists():
+            continue
+        if not is_generated_skill_dir(target_dir) and not force:
             raise RuntimeError(
                 f'refusing to overwrite non-generated skill directory {target_dir.as_posix()} (pass --force to override)'
             )
+        cleaning = target_dir in stale_dirs
+        for child in target_dir.rglob('*'):
+            relative = child.relative_to(target_dir).as_posix()
+            if child.is_symlink():
+                raise RuntimeError(f'linked shortcut content: {child}')
+            if relative == 'agents':
+                if not child.is_dir():
+                    raise RuntimeError(f'expected agents directory: {child}')
+            elif relative in ('SKILL.md', 'agents/openai.yaml'):
+                if not child.is_file() or child.stat().st_nlink != 1:
+                    raise RuntimeError(f'unsafe shortcut file: {child}')
+                if relative == 'agents/openai.yaml' and (cleaning or not force):
+                    if not child.read_text(encoding='utf-8').startswith('# ' + GENERATED_MARKER_PREFIX):
+                        raise RuntimeError(f'unrecognized shortcut metadata: {child}')
+            elif cleaning:
+                raise RuntimeError(f'refusing to remove extra content: {child}')
+
+    out_resolved.mkdir(parents=True, exist_ok=True)
+    for skill_name, (_, skill_md, openai_yaml) in sorted(expected.items()):
+        target_dir = out_resolved / skill_name
         (target_dir / 'agents').mkdir(parents=True, exist_ok=True)
         (target_dir / 'SKILL.md').write_text(skill_md, encoding='utf-8')
         (target_dir / 'agents/openai.yaml').write_text(openai_yaml, encoding='utf-8')

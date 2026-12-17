@@ -988,6 +988,21 @@ def resolve_workflow_skills(
     }
 
 
+def entry_project(entry, output):
+    """Match the directory identity before following the final workflow link."""
+    parent = entry.absolute().parent
+    roots = set()
+    # A workflows directory may itself be a link. Retain every logical
+    # ancestor as well as the actual target's ancestors for direct inputs.
+    for path in (parent, parent.resolve(), output.absolute(), Path.cwd()):
+        for ancestor in (path, *path.parents):
+            canonical = ancestor / PROJECT_WORKFLOW_DIR
+            if canonical.is_dir() and canonical.samefile(parent):
+                roots.add(ancestor.resolve())
+    require(len(roots) <= 1, f'ambiguous project workflow directory: {parent}')
+    return next(iter(roots), None)
+
+
 def find_workflow_file(workflow_name, project_root=None, builtin_dir=None):
     require(
         isinstance(workflow_name, str) and bool(IDENTIFIER.fullmatch(workflow_name)),
@@ -1007,6 +1022,12 @@ def find_workflow_file(workflow_name, project_root=None, builtin_dir=None):
     raise FileNotFoundError(
         f"workflow '{workflow_name}' not found in {(root / PROJECT_WORKFLOW_DIR).as_posix()} or {b_dir.as_posix()}"
     )
+
+
+def validate_entrypoint(data, name):
+    steps, skills = validate(data)
+    require(data['name'] == name, f"workflow name {data['name']!r} must match file stem {name!r}")
+    return steps, skills
 
 
 def _scan_workflow_dir(directory):
@@ -1047,7 +1068,7 @@ def list_workflows(project_root=None, builtin_dir=None, prefix='wf-'):
             'overrides_builtin': overrides_builtin,
             'path': wf_path.as_posix(),
             'valid': False,
-            'skill_name': f'{prefix}{key}' if prefix else key,
+            'skill_name': prefix + key.replace('_', '-'),
             'display_name': None,
             'description': None,
             'skills': [],
@@ -1055,7 +1076,9 @@ def list_workflows(project_root=None, builtin_dir=None, prefix='wf-'):
         }
         try:
             data = read_yaml_file(wf_path, 'workflow')
-            _, skill_names = validate(data)
+            active, _ = find_workflow_file(key, root, b_dir)
+            require(active.samefile(wf_path), f'ambiguous workflow: {key}')
+            _, skill_names = validate_entrypoint(data, key)
             item['valid'] = True
             item['skills'] = skill_names
             item['description'] = data.get('description')
@@ -1164,7 +1187,10 @@ def main():
         result['workflow_path'] = workflow_path.as_posix()
         result['workflow_source'] = workflow_source
         data = read_yaml_file(workflow_path, 'workflow')
-        result['steps'], result['skills'] = validate(data)
+        if args.workflow_name:
+            result['steps'], result['skills'] = validate_entrypoint(data, args.workflow_name)
+        else:
+            result['steps'], result['skills'] = validate(data)
         result['valid'] = True
         if args.resolve:
             resolution = resolve_workflow_skills(
