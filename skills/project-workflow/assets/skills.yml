@@ -1,6 +1,9 @@
 version: 1
 skills:
   # Devloom 项目治理、文档内容域与代码质量 Skill
+  project-governance:
+    source: devloom1024/skills
+    description: 仓库协作模板、贡献指南和治理检查
   project-docs:
     source: devloom1024/skills
     description: 项目文档协议、AGENTS.md 治理与 check_docs.py 体检

@@ -1,0 +1,15 @@
+name: Task
+description: 跟踪具体工作
+body:
+  - type: textarea
+    id: scope
+    attributes:
+      label: 工作范围
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 完成条件
+    validations:
+      required: true

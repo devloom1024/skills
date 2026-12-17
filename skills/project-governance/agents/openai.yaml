@@ -1,0 +1,4 @@
+interface:
+  display_name: "仓库协作治理"
+  short_description: "初始化和校验贡献指南、协作规范、PR 模板与 GitHub Issue Forms"
+  default_prompt: "使用 $project-governance 核对项目协作规则与模板，保留已有定制并按授权补齐缺口。"

@@ -1440,6 +1440,53 @@ def test_workflow_discovery_and_generation(errors: list[str]) -> None:
                 errors.append(f"generate_workflow_skills should refuse overwriting manual skill (rc=2), got {collide_proc.returncode}")
 
 
+def governance_cli(errors, root, script, *args, expected=0):
+    tool = SKILLS_DIR / "project-governance/scripts" / script
+    result = subprocess.run([sys.executable, "-BS", tool, args[0], root, *args[1:]], capture_output=True, text=True)
+    if result.returncode != expected or "Traceback" in result.stderr:
+        errors.append(f"{script} {args}: expected {expected}, got {result.returncode}, {result.stderr}")
+    return result.stdout
+
+
+def test_governance(errors):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        script = "governance.py"
+        governance_cli(errors, root, script, "check", expected=1)
+        if list(root.iterdir()):
+            errors.append("read-only check created files")
+        governance_cli(errors, root, script, "init")
+        governance_cli(errors, root, script, "check")
+        pr = root / ".github/pull_request_template.md"
+        custom = root / "PULL_REQUEST_TEMPLATE.md"
+        pr.rename(custom)
+        custom.write_text("# Custom validation", encoding="utf-8")
+        forms = root / ".github/ISSUE_TEMPLATE"
+        (forms / "bug.yml").rename(forms / "defect.yml")
+        (forms / "task.yml").unlink()
+        cfg = root / "rules.json"
+        settings = {"paths": {"bug": ".github/ISSUE_TEMPLATE/defect.yml"},
+                    "required": {"pr": ["Custom"]}, "fields": {"task": {"area": "Area"}}}
+        cfg.write_text(json.dumps(settings), encoding="utf-8")
+        args = ("--config", cfg.name)
+        governance_cli(errors, root, script, "init", *args)
+        task = forms / "task.yml"
+        if "Area" not in task.read_text() or custom.read_text() != "# Custom validation" or pr.exists():
+            errors.append("custom fields or PR preservation failed")
+        if json.loads(governance_cli(errors, root, script, "init", *args))["created"]:
+            errors.append("second initialization changed files")
+        (root / "CONTRIBUTING.md").unlink()
+        for invalid in ({"paths": {"pr": "../escape.md"}}, {"fields": {"task": {"bad id": "x"}}},
+                        {"paths": {"pr": "CONTRIBUTING.md"}}, {"unexpected": True}):
+            cfg.write_text(json.dumps(invalid), encoding="utf-8")
+            governance_cli(errors, root, script, "init", *args, expected=1)
+        cfg.write_text(json.dumps(settings), encoding="utf-8")
+        task.write_text("name: Broken\nbody: []", encoding="utf-8")
+        governance_cli(errors, root, script, "init", *args, expected=1)
+        if (root / "CONTRIBUTING.md").exists():
+            errors.append("invalid configuration or form caused partial creation")
+
+
 def main() -> int:
     errors: list[str] = []
     skill_count = lint_skill_packages(errors)
@@ -1448,6 +1495,7 @@ def main() -> int:
     test_cross_skill_isolation(errors)
     test_atomic_skill_external_isolation(errors)
     test_check_docs(errors)
+    test_governance(errors)
     test_doc_domains(errors)
     test_domain_aliases(errors)
     test_linked_workflows(errors)
