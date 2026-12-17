@@ -153,23 +153,21 @@ def collect_workflow_files(inputs: list[Path]) -> list[Path]:
     files: list[Path] = []
     seen: set[Path] = set()
     for src in sources:
-        resolved = src.resolve()
-        if resolved.is_dir():
+        # Preserve the project entry name until validation, even for linked files.
+        entry = src.absolute()
+        if entry.is_dir():
             candidates = sorted(
-                p for p in resolved.iterdir()
-                if p.is_file() and p.suffix.lower() in ('.yml', '.yaml')
+                path for path in entry.iterdir()
+                if path.suffix.lower() in ('.yml', '.yaml') and (path.is_file() or path.is_symlink())
             )
-            for item in candidates:
-                r_item = item.resolve()
-                if r_item not in seen:
-                    seen.add(r_item)
-                    files.append(r_item)
-        elif resolved.is_file():
-            if resolved not in seen:
-                seen.add(resolved)
-                files.append(resolved)
+        elif entry.is_file():
+            candidates = [entry]
         else:
             raise FileNotFoundError(f'workflow input not found: {src}')
+        for path in candidates:
+            if path not in seen:
+                seen.add(path)
+                files.append(path)
     return files
 
 
@@ -235,13 +233,16 @@ def sync_workflow_skills(
             'removed': removed,
         }
 
-    out_resolved.mkdir(parents=True, exist_ok=True)
-    for skill_name, (_, skill_md, openai_yaml) in sorted(expected.items()):
+    for skill_name in sorted(expected):
         target_dir = out_resolved / skill_name
         if target_dir.exists() and not is_generated_skill_dir(target_dir) and not force:
             raise RuntimeError(
                 f'refusing to overwrite non-generated skill directory {target_dir.as_posix()} (pass --force to override)'
             )
+
+    out_resolved.mkdir(parents=True, exist_ok=True)
+    for skill_name, (_, skill_md, openai_yaml) in sorted(expected.items()):
+        target_dir = out_resolved / skill_name
         (target_dir / 'agents').mkdir(parents=True, exist_ok=True)
         (target_dir / 'SKILL.md').write_text(skill_md, encoding='utf-8')
         (target_dir / 'agents/openai.yaml').write_text(openai_yaml, encoding='utf-8')

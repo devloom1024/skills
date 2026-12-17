@@ -480,6 +480,101 @@ def test_doc_domains(errors: list[str]) -> None:
             errors.append(f"reversed generated markers accepted: {report}")
 
 
+def test_domain_aliases(errors: list[str]) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        first = root / "book/status.md"
+        alias = root / "other/second.md"
+        first.parent.mkdir()
+        alias.parent.mkdir()
+        first.write_text("# Status", encoding="utf-8")
+        book = {"name": "status", "directory": "book"}
+        other = {"name": "other", "directory": "other"}
+        explicit = {"name": "page", "file": "book/status.md"}
+
+        def check(domains, expected):
+            rules = root / "rules.json"
+            rules.write_text(json.dumps({"required_files": [], "domains": domains}), encoding="utf-8")
+            report, code = check_docs.Audit(root, check_docs.load_config(root, rules)).run()
+            actual = [item["code"] for item in report["findings"]]
+            if code != int(bool(expected)) or actual != expected:
+                errors.append(f"domain ownership {domains}: expected {expected}, got {code}, {actual}")
+
+        alias.symlink_to(first)
+        check([book, other], ["domain-alias"])
+        check([other, explicit], ["domain-alias"])
+        alias.unlink()
+        alias.hardlink_to(first)
+        check([book, other], ["domain-alias"])
+        check([explicit, other], ["domain-alias"])
+        check([explicit, {"name": "second", "file": "other/second.md"}], ["domain-alias"])
+        alias.unlink()
+        alias.write_bytes(first.read_bytes())
+        check([book, other], [])
+        lower = root / "plan.yaml"
+        upper = root / "PLAN.yaml"
+        lower.write_text("tasks: []", encoding="utf-8")
+        if not upper.exists():
+            upper.write_bytes(lower.read_bytes())
+        check([{"name": "one", "file": lower.name}, {"name": "two", "file": upper.name}],
+              ["domain-alias"] if upper.samefile(lower) else [])
+
+
+def test_linked_workflows(errors: list[str]) -> None:
+    scripts = SKILLS_DIR / "project-workflow/scripts"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        folder = root / ".agents/workflows"
+        folder.mkdir(parents=True)
+        output = root / ".agents/skills"
+        manual = output / "manual/SKILL.md"
+        manual.parent.mkdir(parents=True)
+        manual.write_text("# Manual", encoding="utf-8")
+        target = root / "flows/external.yml"
+        target.parent.mkdir()
+        workflow = "version: 2\nname: {}\nsteps:\n  - id: audit\n    skills:\n      - name: code-review\n        instruction: Check.\n"
+        target.write_text(workflow.format("external"), encoding="utf-8")
+        link = folder / "linked.yml"
+        link.symlink_to("../../flows/external.yml")
+
+        def cli(script, expected, *args):
+            result = subprocess.run([sys.executable, scripts / script, *args, "--json"], cwd=root,
+                                    capture_output=True, text=True)
+            if result.returncode != expected:
+                errors.append(f"{script} {args}: expected {expected}, got {result.returncode}: {result.stdout} {result.stderr}")
+            return json.loads(result.stdout)
+
+        generator = "generate_workflow_skills.py"
+        checker = "check_workflow.py"
+        seed = folder / "seed.yml"
+        seed.write_text(workflow.format("seed"), encoding="utf-8")
+        cli(generator, 0, seed)
+        seed.unlink()
+        (folder / "early.yml").write_text(workflow.format("early"), encoding="utf-8")
+
+        def snapshot():
+            return {path: path.read_bytes() for path in output.rglob("*") if path.is_file()}
+
+        before = snapshot()
+        listing = cli(checker, 0, "--list-workflows")["workflows"]
+        if [item["valid"] for item in listing if item["name"] == "linked"] != [False]:
+            errors.append("invalid linked workflow discovery")
+        cli(checker, 1, "--workflow", "linked")
+        cli(checker, 2, "--workflow", "external")
+        for args in [(folder, "--clean"), (link,), (folder, "--check"), (target, link, "--check")]:
+            result = cli(generator, 1, *args)
+            if "file stem" not in str(result.get("errors")) or snapshot() != before:
+                errors.append(f"invalid linked workflow was not rejected before changes: {args}")
+        target.write_text(workflow.format("linked"), encoding="utf-8")
+        cli(generator, 0, folder, "--clean")
+        cli(generator, 0, folder, "--check")
+        selected = cli(checker, 0, "--workflow", "linked")
+        if (selected["workflow_source"] != "project" or Path(selected["workflow_path"]) != target
+                or "--workflow linked" not in (output / "wf-linked/SKILL.md").read_text(encoding="utf-8")
+                or manual.read_bytes() != before[manual] or (output / "wf-seed").exists()):
+            errors.append("valid linked workflow generation, resolution or cleanup failed")
+
+
 def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
     allowed_external_skills = allowed_pstack_skills | {"write-notes-like-deepseek"}
@@ -1330,6 +1425,8 @@ def main() -> int:
     test_atomic_skill_external_isolation(errors)
     test_check_docs(errors)
     test_doc_domains(errors)
+    test_domain_aliases(errors)
+    test_linked_workflows(errors)
     test_check_workflow(errors)
     test_workflow_discovery_and_generation(errors)
 

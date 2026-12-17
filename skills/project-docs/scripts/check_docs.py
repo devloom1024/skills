@@ -344,6 +344,38 @@ class Audit:
         except (OSError, RuntimeError):
             return False
 
+    def check_domains(self):
+        # stat follows file symlinks and distinguishes independent case variants.
+        owners = {}
+        for domain in self.config.get("domains", []):
+            if "directory" in domain:
+                directory = domain["directory"]
+                members = sorted(page for page in self.checked if page.startswith(directory + "/"))
+                if not members:
+                    self.add("domain-directory", "No Markdown checked under mapped directory", directory)
+            else:
+                relative = domain["file"]
+                path = self.root / relative
+                if not self.inside(path) or not path.is_file() or path.resolve() != path:
+                    self.add("domain-file", "Expected a regular project file without symlinks", relative)
+                    continue
+                if path.suffix.lower() in MARKDOWN and relative not in self.checked:
+                    self.add("domain-file", "Mapped Markdown was not checked", relative)
+                members = [relative]
+
+            for relative in members:
+                try:
+                    info = (self.root / relative).stat()
+                except OSError as error:
+                    self.operational = True
+                    self.add("read-error", str(error), relative)
+                    continue
+                identity = (info.st_dev, info.st_ino)
+                name = domain["name"]
+                owner, original = owners.setdefault(identity, (name, relative))
+                if owner != name:
+                    self.add("domain-alias", f"Domain {name!r} shares a file with {owner!r}: {original}", relative)
+
     def check_blocks(self, relative, source):
         blocks = [block for block in self.config["generated_blocks"] if block["page"] == relative]
         if not blocks:
@@ -431,18 +463,7 @@ class Audit:
                 path = base / name
                 if path.suffix.lower() in MARKDOWN and not ignored(path.relative_to(self.root).as_posix(), self.config):
                     self.check_file(path)
-        for domain in self.config.get("domains", []):
-            if "directory" in domain:
-                directory = domain["directory"]
-                if not any(page.startswith(directory + "/") for page in self.checked):
-                    self.add("domain-directory", "No Markdown checked under mapped directory", directory)
-            else:
-                relative = domain["file"]
-                path = self.root / relative
-                if not self.inside(path) or not path.is_file() or path.resolve() != path:
-                    self.add("domain-file", "Expected a regular project file without symlinks", relative)
-                elif path.suffix.lower() in MARKDOWN and relative not in self.checked:
-                    self.add("domain-file", "Mapped Markdown was not checked", relative)
+        self.check_domains()
         for page in sorted({block["page"] for block in self.config.get("generated_blocks", [])} - self.checked):
             self.add("generated-page", "Generated page was not checked", page)
         for relative in sorted(set(self.config["required_files"]) | set(self.config["budgets"])):
