@@ -8,7 +8,7 @@
 
 | 目录插槽 | 负责内容 | 对应独立 Skill |
 |---|---|---|
-| `docs/design/` 与正式契约草案 | 实现前目标设计、方案对比与契约草案 | `system-design` |
+| `docs/design/` 与正式契约草案 | 长期系统设计（实现前与落地后原位维护）、方案对比与契约草案 | `system-design` |
 | `docs/architecture.md`、`docs/subsystems/`、模块 `README.md` | 已实现系统的架构、子系统与模块参考 | `system-reference` |
 | `docs/standards/`（含 `defensive-patterns/`） | 编码/评审规范、防错规则与 `AGENTS.md` 摘要 | `engineering-standards` |
 | `docs/development.md`、`docs/testing.md`、`docs/cookbook/`、`docs/user/` | 贡献者环境/测试/教程与产品用户指南 | `project-guides` |
@@ -20,7 +20,7 @@
 ## 2. 决策记录协议适配（三级优先级与三层边界）
 
 清晰区分三类载体，**同一项目只在 `.agents/notes/` 与 `docs/decisions/`（或 `docs/adr/`）之间选一套体系，不并存两套重叠目录**：
-- **`docs/design/`（高门槛长期蓝图）**：只承载跨模块、新系统或重大重构的长期架构蓝图。
+- **`docs/design/`（长期系统设计，默认原位维护）**：承载跨模块、新系统或重大重构的长期架构设计，保留设计原因、备选取舍、约束与演进依据；实现后核对源码并互链现状参考、正式契约、ADR、追踪与验收记录，各司其职（不放单次任务执行方案，不建 `archive/` 副本库）。
 - **决策记录（推荐默认 `.agents/notes/`，或沿用既有 ADR）**：承载**难逆转技术选型的背景、真实比较过的备选方案、代价与推翻条件**；机械改动、局部 UI 调整与无取舍常规 CRUD 豁免不写。
 - **单次任务执行方案（不入文档库）**：开发批次、文件清单、组件拆分与联调步骤留在会话或 PR 描述中，任务完结即失效，不进 `docs/design/`。
 
