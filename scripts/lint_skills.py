@@ -1487,6 +1487,52 @@ def test_governance(errors):
             errors.append("invalid configuration or form caused partial creation")
 
 
+def test_changelog(errors):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        version = root / "VERSION"
+        log = root / "CHANGELOG.md"
+        version.write_text("1.0.0", encoding="utf-8")
+        (root / "Cargo.toml").write_text('[package]\nversion = "1.0.0"\n', encoding="utf-8")
+        (root / "package.json").write_text('{"version":"1.0.0"}', encoding="utf-8")
+
+        def run(*args, action="check", source="VERSION", expected=0):
+            return governance_cli(errors, root, "changelog.py", action, "--source", source, *args, expected=expected)
+
+        run(action="init")
+        run("--impact", "internal", "--reason", "tests only")
+        run("--impact", "internal", expected=1)
+        run("--impact", "visible", "--entry", "Export", expected=1)
+        run("--source", "package.json", expected=1)
+        pending = "## [Unreleased]\n### Added\n- Export\n"
+        log.write_text(pending, encoding="utf-8")
+        run(action="init")
+        run("--impact", "visible", "--entry", "Export")
+        run("--phase", "release", expected=1)
+        if log.read_text() != pending:
+            errors.append("existing changelog changed")
+        header = "## [Unreleased]\n"
+        release = "## [1.0.0] - 2026-01-01\n### Added\n- Export\n"
+        history = release + release.replace("1.0.0", "1.0.0-rc.10") + release.replace("1.0.0", "1.0.0-rc.2")
+        log.write_text(header + history, encoding="utf-8")
+        for source in ("VERSION", "Cargo.toml", "package.json"):
+            preview = run("--phase", "release", source=source, action="preview")
+            if preview.count("- Export") != 1 or "1.0.0" not in preview:
+                errors.append(f"invalid release preview for {source}")
+        run(expected=1)
+        version.write_text("1.1.0-rc.1", encoding="utf-8")
+        run()
+        run("--phase", "release", expected=1)
+        for invalid in (release + release, history.replace("rc.2", "rc.11"), release.replace("Added", "Other"),
+                        release.replace("1.0.0", "1.0.0-rc.01"), release.replace("01-01", "02-31"), header):
+            log.write_text(header + invalid, encoding="utf-8")
+            run(expected=1)
+        log.write_text(header, encoding="utf-8")
+        for invalid in ("1.0", "01.0.0", "1.0.0-", "1.0.0\n2.0.0"):
+            version.write_text(invalid, encoding="utf-8")
+            run(expected=1)
+
+
 def main() -> int:
     errors: list[str] = []
     skill_count = lint_skill_packages(errors)
@@ -1496,6 +1542,7 @@ def main() -> int:
     test_atomic_skill_external_isolation(errors)
     test_check_docs(errors)
     test_governance(errors)
+    test_changelog(errors)
     test_doc_domains(errors)
     test_domain_aliases(errors)
     test_linked_workflows(errors)

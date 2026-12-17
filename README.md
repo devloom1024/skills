@@ -8,7 +8,7 @@
 
 | Skill | 介绍 |
 | --- | --- |
-| [project-governance](skills/project-governance/SKILL.md) | 复用或初始化 PR 模板、Bug / Feature / Task 表单、贡献指南和仓库协作规范，支持项目自定义字段和只读校验。 |
+| [project-governance](skills/project-governance/SKILL.md) | 复用或初始化 PR 模板、Bug / Feature / Task 表单、贡献指南和仓库协作规范，支持项目自定义字段、单一版本源、Keep a Changelog 与 Release Notes 预览。 |
 | [project-docs](skills/project-docs/SKILL.md) | 支持[原位文档域与生成区块映射](skills/project-docs/references/core/check-docs.md#沿用项目目录与生成源)，定义五类唯一所有者与 `AGENTS.md` 常驻规则，覆盖空项目初始化、旧文档树迁移、导航与篇幅预算漂移审计，并交付可移植的 `check_docs.py` 检查脚本。 |
 | [project-workflow](skills/project-workflow/SKILL.md) | 面向 AI 编程 Agent（如 Codex、Claude Code）的 v2 多 Skill 协作工作流运行时内核：定义 YAML 语法与执行硬纪律（阶段交付物、完成判据、确认门禁、`context: isolated` + `session: reuse` 控本、有界循环与外部 Skill 预检授权安装），并提供可用工作流动态查询（`--list-workflows`）、按名解析（`--workflow <name>`）与薄封装快捷 Skill 生成脚本（`generate_workflow_skills.py`）。 |
 
