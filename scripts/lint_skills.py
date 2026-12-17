@@ -682,6 +682,55 @@ def test_linked_directory(errors):
             errors.append("R2: cleanup damaged a directory with additional manual content")
 
 
+def test_missing_project_output(errors):
+    generator = SKILLS_DIR / "project-workflow/scripts/generate_workflow_skills.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        first = root / "A"
+        workflows = first / ".agents/workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "alpha.yml").write_text(
+            "version: 2\nname: alpha\nsteps:\n  - id: audit\n    skills:\n"
+            "      - name: code-review\n        instruction: Check.\n", encoding="utf-8")
+        insensitive = workflows.with_name("WORKFLOWS").is_dir()
+        cases = [".agents/skills", ".agents/sub/../SKILLS", ".agents/SkIlLs/deep/nested",
+                 ".AGENTS/SKILLS", "alias/SKILLS", "alias/skills/missing/child",
+                 "empty/.agents/SKILLS/deep", "missing/project/.agents/skills/nested"]
+
+        def snapshot(project):
+            state = {}
+            for path in [project, *project.rglob("*")]:
+                info = path.lstat()
+                content = path.read_bytes() if path.is_file() else None
+                state[path] = (info.st_dev, info.st_ino, info.st_mtime_ns, content)
+            return state
+
+        for mode in ("-B", "-BS"):
+            for flags in ([], ["--check"], ["--clean"]):
+                for name in cases:
+                    with tempfile.TemporaryDirectory(dir=root) as temp:
+                        other = Path(temp)
+                        (other / ".agents/workflows").mkdir(parents=True)
+                        (other / ".agents/sub").mkdir()
+                        (other / "empty").mkdir()
+                        (other / "manual.md").write_text("keep", encoding="utf-8")
+                        (other / "alias").symlink_to(".agents", target_is_directory=True)
+                        target = other / name
+                        before = snapshot(other)
+                        result = subprocess.run([sys.executable, mode, generator, workflows, "--out", target,
+                                                 "--json", *flags], cwd=first, capture_output=True, text=True)
+                        distinct = not insensitive and ("SKILLS" in name or "SkIlLs" in name)
+                        if distinct:
+                            if flags == ["--check"]:
+                                if "drifted" not in result.stdout or snapshot(other) != before:
+                                    errors.append(f"distinct output check failed: {name}")
+                            elif result.returncode or not (target / "wf-alpha/SKILL.md").is_file():
+                                errors.append(f"distinct output rejected: {name}, {result.stdout}")
+                        elif (result.returncode != 1 or "different project" not in result.stdout
+                              or snapshot(other) != before):
+                            errors.append(f"unexpected first write: {name}, {mode}, {flags}, {result.stdout}")
+
+
 def test_project_output_scope(errors):
     generator = SKILLS_DIR / "project-workflow/scripts/generate_workflow_skills.py"
     with tempfile.TemporaryDirectory() as tmp:
@@ -1746,6 +1795,7 @@ def main() -> int:
     test_linked_workflows(errors)
     test_linked_directory(errors)
     test_project_output_scope(errors)
+    test_missing_project_output(errors)
     test_form_conflicts(errors)
     test_check_workflow(errors)
     test_workflow_discovery_and_generation(errors)

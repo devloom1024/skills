@@ -171,30 +171,60 @@ def collect_workflow_files(inputs: list[Path]) -> list[Path]:
     return files
 
 
+def directory_folds_case(directory: Path) -> bool:
+    """Compare existing entries on the destination filesystem without creating a probe."""
+    device = directory.stat().st_dev
+    while True:
+        for entry in directory.iterdir():
+            if not entry.name.isascii() or entry.name.swapcase() == entry.name:
+                continue
+            alternate = entry.with_name(entry.name.swapcase())
+            try:
+                other = alternate.lstat()
+            except FileNotFoundError:
+                return False
+            original = entry.lstat()
+            if (other.st_dev, other.st_ino) != (original.st_dev, original.st_ino):
+                return False
+            # Distinct directory entries may be hard links to one inode.
+            return not any(item.name == alternate.name for item in directory.iterdir())
+        if directory.parent == directory or directory.parent.stat().st_dev != device:
+            raise check_workflow.InvalidWorkflow(f'cannot determine filename equivalence in {directory}')
+        directory = directory.parent
+
+
+def installation_component(path: Path, expected: str) -> bool:
+    if path.name == expected:
+        return True
+    if path.name.casefold() != expected:
+        return False
+    canonical = path.with_name(expected)
+    if path.exists() or canonical.exists():
+        return path.exists() and canonical.exists() and path.samefile(canonical)
+    parent = next(ancestor for ancestor in path.parents if ancestor.exists())
+    return directory_folds_case(parent)
+
+
 def checked_output(out_dir: Path, projects: set[Path]) -> Path:
-    """Check both the requested installation and the directory actually mutated."""
+    """Check installation ownership before creating even the first missing directory."""
     destination = out_dir.resolve()
     if out_dir.is_symlink():
         raise RuntimeError(f'refusing linked output directory: {out_dir}')
     for path in (out_dir.absolute(), destination):
         for parent in path.parents:
-            if parent.name.casefold() != '.agents':
+            if not installation_component(parent, '.agents'):
                 continue
             if parent.is_symlink():
                 raise RuntimeError(f'refusing linked installation directory: {parent}')
             installation = parent / 'skills'
             if installation.is_symlink() and destination.is_relative_to(installation.resolve()):
                 raise RuntimeError(f'refusing linked output directory: {installation}')
-            if not projects:
+            if not projects or path != destination:
                 continue
-            # samefile also recognizes case aliases on case-insensitive volumes.
-            installed = destination.is_relative_to(installation.resolve())
-            if not installed and installation.is_dir():
-                installed = any(item.exists() and installation.samefile(item)
-                                for item in (destination, *destination.parents))
-            if installed:
-                owner = parent.parent.resolve()
-                check_workflow.require(any(owner.samefile(project) for project in projects),
+            child = parent / destination.relative_to(parent).parts[0]
+            if installation_component(child, 'skills'):
+                owner = parent.parent
+                check_workflow.require(owner.is_dir() and any(owner.samefile(project) for project in projects),
                                        'output belongs to a different project')
     return destination
 
