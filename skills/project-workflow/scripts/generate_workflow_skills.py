@@ -183,10 +183,15 @@ def sync_workflow_skills(
     expected: dict[str, tuple[Path, str, str]] = {}
     for wf_file in workflow_files:
         data = check_workflow.read_yaml_file(wf_file, 'workflow')
-        if wf_file.parent.parts[-2:] == ('.agents', 'workflows'):
-            check_workflow.validate_entrypoint(data, wf_file.stem)
-            active, _ = check_workflow.find_workflow_file(wf_file.stem, wf_file.parent.parent.parent)
-            check_workflow.require(active == wf_file.resolve(), f'{wf_file} is shadowed by {active}')
+        # Keep the visible file stem while recognizing equivalent parent paths.
+        for directory in (wf_file.absolute().parent, wf_file.parent.resolve()):
+            project = directory.parent.parent
+            canonical = project / check_workflow.PROJECT_WORKFLOW_DIR
+            if canonical.is_dir() and directory.samefile(canonical):
+                check_workflow.validate_entrypoint(data, wf_file.stem)
+                active, _ = check_workflow.find_workflow_file(wf_file.stem, project)
+                check_workflow.require(active.samefile(wf_file), f'{wf_file} is shadowed by {active}')
+                break
         skill_name, skill_md, openai_yaml = render_workflow_skill(data, prefix=prefix)
         if skill_name in expected:
             prev_file = expected[skill_name][0]

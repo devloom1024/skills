@@ -553,7 +553,12 @@ def test_linked_workflows(errors: list[str]) -> None:
         (folder / "early.yml").write_text(workflow.format("early"), encoding="utf-8")
 
         def snapshot():
-            return {path: path.read_bytes() for path in output.rglob("*") if path.is_file()}
+            result = {}
+            for path in [output, *output.rglob("*")]:
+                stat = path.lstat()
+                data = path.read_bytes() if path.is_file() else None
+                result[path] = (stat.st_ino, stat.st_mtime_ns, data)
+            return result
 
         before = snapshot()
         listing = cli(checker, 0, "--list-workflows")["workflows"]
@@ -561,17 +566,36 @@ def test_linked_workflows(errors: list[str]) -> None:
             errors.append("invalid linked workflow discovery")
         cli(checker, 1, "--workflow", "linked")
         cli(checker, 2, "--workflow", "external")
-        for args in [(folder, "--clean"), (link,), (folder, "--check"), (target, link, "--check")]:
-            result = cli(generator, 1, *args)
-            if "file stem" not in str(result.get("errors")) or snapshot() != before:
-                errors.append(f"invalid linked workflow was not rejected before changes: {args}")
+        aliases = [folder, folder / ".." / "workflows"]
+        upper = folder.with_name("WORKFLOWS")
+        if upper.exists() and upper.samefile(folder):
+            aliases.append(upper)
+        for linked in (True, False):
+            if not linked:
+                link.unlink()
+                link.write_bytes(target.read_bytes())
+            for directory in aliases:
+                entry = directory / link.name
+                for inputs in [(directory,), (entry,), (target, entry)]:
+                    for flags in [(), ("--clean",), ("--check",)]:
+                        result = cli(generator, 1, *inputs, *flags)
+                        if "file stem" not in str(result.get("errors")) or snapshot() != before:
+                            errors.append(f"invalid workflow accepted or output changed: {inputs} {flags}")
+                missing = root / "absent"
+                cli(generator, 1, directory, "--out", missing, "--clean")
+                if missing.exists():
+                    errors.append("invalid workflow created an output directory")
+        link.unlink()
+        link.symlink_to("../../flows/external.yml")
         target.write_text(workflow.format("linked"), encoding="utf-8")
-        cli(generator, 0, folder, "--clean")
-        cli(generator, 0, folder, "--check")
+        for directory in aliases:
+            cli(generator, 0, directory, "--clean")
+            cli(generator, 0, directory, "--check")
+            cli(generator, 0, directory / "linked.yml", folder / "early.yml", "--check")
         selected = cli(checker, 0, "--workflow", "linked")
         if (selected["workflow_source"] != "project" or Path(selected["workflow_path"]) != target
                 or "--workflow linked" not in (output / "wf-linked/SKILL.md").read_text(encoding="utf-8")
-                or manual.read_bytes() != before[manual] or (output / "wf-seed").exists()):
+                or snapshot()[manual] != before[manual] or (output / "wf-seed").exists()):
             errors.append("valid linked workflow generation, resolution or cleanup failed")
 
 
