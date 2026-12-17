@@ -599,6 +599,89 @@ def test_linked_workflows(errors: list[str]) -> None:
             errors.append("valid linked workflow generation, resolution or cleanup failed")
 
 
+def test_linked_directory(errors):
+    scripts = SKILLS_DIR / "project-workflow/scripts"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        agents = root / ".agents"
+        (agents / "sub").mkdir(parents=True)
+        folder = agents / "workflows"
+        metadata = root / "metadata"
+        metadata.mkdir()
+        folder.symlink_to("../metadata", target_is_directory=True)
+        equivalent = agents / "sub/../workflows"
+        target = root / "external.yml"
+        entry = metadata / "linked.yml"
+        output = agents / "skills"
+        manual = output / "manual/SKILL.md"
+        manual.parent.mkdir(parents=True)
+        manual.write_text("# Handwritten", encoding="utf-8")
+        template = "version: 2\nname: {}\nsteps:\n  - id: audit\n    skills:\n      - name: code-review\n        instruction: Check.\n"
+
+        def invoke(script, *args):
+            return subprocess.run([sys.executable, "-BS", scripts / script, *args, "--json"], cwd=root,
+                                  text=True, capture_output=True)
+
+        def generate(*args):
+            return invoke("generate_workflow_skills.py", *args)
+
+        def snapshot():
+            result = {}
+            for path in [output, *output.rglob("*")]:
+                info = path.lstat()
+                result[path] = (info.st_ino, info.st_mtime_ns, path.read_bytes() if path.is_file() else None)
+            return result
+
+        seed = metadata / "obsolete.yml"
+        seed.write_text(template.format("obsolete"), encoding="utf-8")
+        if generate(folder).returncode:
+            errors.append("could not initialize linked directory fixture")
+            return
+        seed.unlink()
+        early = metadata / "early.yml"
+        early.write_text(template.format("early"), encoding="utf-8")
+        target.write_text(template.format("external"), encoding="utf-8")
+        before = snapshot()
+        for linked in (True, False):
+            if linked:
+                entry.symlink_to("../external.yml")
+            else:
+                entry.write_bytes(target.read_bytes())
+            for directory in (folder, equivalent, metadata):
+                item = directory / entry.name
+                for inputs in [(directory,), (item,), (early, item)]:
+                    for mode in [(), ("--check",), ("--clean",)]:
+                        result = generate(*inputs, *mode)
+                        if result.returncode != 1 or "file stem" not in result.stdout or snapshot() != before:
+                            errors.append(f"R2: {linked=} {inputs} {mode}: rc={result.returncode}, preserved={snapshot() == before}")
+            entry.unlink()
+        entry.symlink_to("../external.yml")
+        target.write_text(template.format("linked"), encoding="utf-8")
+        for directory in (folder, equivalent, metadata):
+            for inputs in [(directory,), (directory / entry.name, early)]:
+                if generate(*inputs, "--clean").returncode or generate(*inputs, "--check").returncode:
+                    errors.append(f"R2: valid linked directory rejected: {inputs}")
+        checker = "check_workflow.py"
+        found = json.loads(invoke(checker, "--list-workflows").stdout)["workflows"]
+        selected = json.loads(invoke(checker, "--workflow", "linked").stdout)
+        if (not any(row["name"] == "linked" and row["valid"] for row in found)
+                or not selected["valid"] or Path(selected["workflow_path"]) != target
+                or snapshot()[manual] != before[manual] or (output / "wf-obsolete").exists()):
+            errors.append("R2: linked directory discovery, resolution or cleanup failed")
+        foreign = root / "foreign/.agents/workflows/foreign.yml"
+        foreign.parent.mkdir(parents=True)
+        foreign.write_text(template.format("foreign"), encoding="utf-8")
+        before = snapshot()
+        for inputs in [(early, foreign), (foreign,)]:
+            if generate(*inputs, "--clean").returncode == 0 or snapshot() != before:
+                errors.append("R2: ambiguous project inputs or foreign output accepted")
+        extra = output / "wf-linked/handwritten.md"
+        extra.write_text("keep", encoding="utf-8")
+        before = snapshot()
+        if generate(early, "--clean").returncode == 0 or snapshot() != before:
+            errors.append("R2: cleanup damaged a directory with additional manual content")
+
+
 def test_check_workflow(errors: list[str]) -> None:
     allowed_pstack_skills = {"how", "why", "tdd", "architect", "blast-radius"}
     allowed_external_skills = allowed_pstack_skills | {"write-notes-like-deepseek"}
@@ -1492,6 +1575,40 @@ def test_governance(errors):
             errors.append("invalid configuration or form caused partial creation")
 
 
+def test_form_conflicts(errors):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        cfg = root / "rules.json"
+        script = "governance.py"
+        cfg.write_text(json.dumps({"paths": {"bug": ".github/ISSUE_TEMPLATE/config.yml"}}), encoding="utf-8")
+        for action in ("init", "check"):
+            governance_cli(errors, root, script, action, "--config", cfg.name, expected=1)
+        if (root / ".github").exists():
+            errors.append("G1: wrote files before rejecting reserved form path")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        forms = root / ".github/ISSUE_TEMPLATE"
+        forms.mkdir(parents=True)
+        custom = forms / "defect.yml"
+        original = "name: Bug\ndescription: Custom report\nbody:\n  - type: input\n    attributes: {label: Steps}\n"
+        custom.write_text(original, encoding="utf-8")
+        (forms / "config.yml").write_text("blank_issues_enabled: false\n", encoding="utf-8")
+        governance_cli(errors, root, script, "init")
+        if (forms / "bug.yml").exists() or custom.read_text() != original:
+            errors.append("G2: did not reuse existing form by its display name")
+        duplicate = forms / "custom.yml"
+        duplicate.write_text(original, encoding="utf-8")
+        for action in ("init", "check"):
+            governance_cli(errors, root, script, action, expected=1)
+        duplicate.unlink()
+        cfg = root / "rules.json"
+        cfg.write_text(json.dumps({"paths": {"bug": ".github/ISSUE_TEMPLATE/defect.yml"}}), encoding="utf-8")
+        for field in ("  - type: input\n    attributes: {label: Steps}\n",
+                      "  - type: dropdown\n    attributes: {label: Platform, options: [Mac, Mac]}\n"):
+            custom.write_text(original + field, encoding="utf-8")
+            governance_cli(errors, root, script, "check", "--config", cfg.name, expected=1)
+
+
 def test_changelog(errors):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -1524,6 +1641,16 @@ def test_changelog(errors):
             preview = run("--phase", "release", source=source, action="preview")
             if preview.count("- Export") != 1 or "1.0.0" not in preview:
                 errors.append(f"invalid release preview for {source}")
+        entries = ["Support `<!--` markers", "Fix sync crash", "Support `-->` markers"]
+        source = header + release.replace("- Export", "\n".join("- " + item for item in entries))
+        log.write_text(source, encoding="utf-8")
+        preview = run("--phase", "release", action="preview")
+        if [line[2:] for line in preview.splitlines() if line.startswith("- ")] != entries:
+            errors.append(f"C1: preview lost entries: {preview}")
+        run("--phase", "release", "--impact", "visible", "--entry", entries[1])
+        run("--phase", "release", "--impact", "visible", "--entry", "Missing", "--entry", entries[0], expected=1)
+        run("--phase", "release", "--impact", "visible", "--entry", entries[0], "--entry", entries[1])
+        log.write_text(header + history, encoding="utf-8")
         run(expected=1)
         version.write_text("1.1.0-rc.1", encoding="utf-8")
         run()
@@ -1551,6 +1678,8 @@ def main() -> int:
     test_doc_domains(errors)
     test_domain_aliases(errors)
     test_linked_workflows(errors)
+    test_linked_directory(errors)
+    test_form_conflicts(errors)
     test_check_workflow(errors)
     test_workflow_discovery_and_generation(errors)
 

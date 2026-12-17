@@ -71,13 +71,45 @@ def read_version(root, name, table):
     return value
 
 
+def visible_lines(source):
+    """Ignore comments outside code spans, keeping each list item on its own line."""
+    comment = False
+    for raw in source.splitlines():
+        visible = []
+        position = 0
+        while position < len(raw):
+            if comment:
+                end = raw.find("-->", position)
+                if end < 0:
+                    break
+                position = end + 3
+                comment = False
+                continue
+            token = re.search(r"`+|<!--", raw[position:])
+            if token is None:
+                visible.append(raw[position:])
+                break
+            start = position + token.start()
+            visible.append(raw[position:start])
+            position += token.end()
+            if token.group() == "<!--":
+                comment = True
+                continue
+            closing = re.compile(r"(?<!`)" + token.group() + r"(?!`)").search(raw, position)
+            if closing:
+                position = closing.end()
+            visible.append(raw[start:position])
+        yield "".join(visible)
+    require(not comment, "unclosed HTML comment")
+
+
 def parse(source):
     sections = {}
     previous = None
     previous_date = None
     current = None
     category = None
-    for line in re.sub(r"<!--.*?-->", "", source, flags=re.S).splitlines():
+    for line in visible_lines(source):
         line = line.strip()
         if line.startswith("## "):
             if not sections:
@@ -121,8 +153,10 @@ def verify(args, content, version):
         require(not latest or precedence(version) > precedence(latest), "development target must exceed latest release")
         selected = pending
     if args.impact == "visible":
-        require(text(args.entry) and any(args.entry in items for items in selected.values()),
-                "visible change needs an exact matching --entry in the selected section")
+        require(args.entry, "visible change needs --entry")
+    for entry in args.entry:
+        require(text(entry) and any(entry in items for items in selected.values()),
+                f"missing changelog entry: {entry}")
     if args.impact == "internal":
         require(text(args.reason), "internal exemption needs --reason")
     if args.action == "preview":
@@ -145,7 +179,7 @@ def main():
     parser.add_argument("--cargo-table", choices=("package", "workspace.package"), default="package")
     parser.add_argument("--phase", choices=("development", "release"), default="development")
     parser.add_argument("--impact", choices=("visible", "internal"))
-    parser.add_argument("--entry")
+    parser.add_argument("--entry", action="append", default=[])
     parser.add_argument("--reason")
     args = parser.parse_args()
     try:

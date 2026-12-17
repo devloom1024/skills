@@ -89,6 +89,7 @@ def check_form(source):
     require(isinstance(form, dict) and text(form.get("name")) and text(form.get("description")), "missing form name or description")
     require(isinstance(form.get("body"), list), "expected form body list")
     ids = set()
+    implicit_labels = set()
     inputs = 0
     for item in form["body"]:
         require(isinstance(item, dict), "invalid field")
@@ -105,26 +106,50 @@ def check_form(source):
             continue
         inputs += 1
         require(text(attrs.get("label")), "missing field label")
+        if "id" not in item:
+            label = attrs["label"].strip().casefold()
+            require(label not in implicit_labels, f"duplicate label without field id: {label}")
+            implicit_labels.add(label)
         if kind in ("dropdown", "checkboxes"):
             options = attrs.get("options")
             require(isinstance(options, list) and options, "missing options")
+            labels = set()
             for option in options:
                 valid = text(option) if kind == "dropdown" else isinstance(option, dict) and text(option.get("label"))
                 require(valid, "invalid option")
+                label = (option if kind == "dropdown" else option["label"]).strip()
+                require(label not in labels, f"duplicate option: {label}")
+                labels.add(label)
         validations = item.get("validations", {})
         require(isinstance(validations, dict) and isinstance(validations.get("required", False), bool), "invalid required flag")
     require(inputs, "form needs at least one input")
-    return form["name"].casefold()
+    return form["name"].strip().casefold()
 
 
 def run(root, config, initialize):
     pending = {}
     found = {}
-    names = set()
+    names = {}
+    folder = local(root, ".github/ISSUE_TEMPLATE")
+    if folder.is_dir():
+        for item in sorted(folder.iterdir()):
+            if item.suffix.lower() not in (".yml", ".yaml") or item.stem.casefold() == "config":
+                continue
+            name = item.relative_to(root).as_posix()
+            form_name = check_form(local(root, name).read_text(encoding="utf-8-sig"))
+            require(form_name not in names, f"duplicate form name: {form_name}")
+            names[form_name] = name
     for key in DEFAULTS:
-        name = config["paths"][key] if key in config["paths"] else discover(root, key)
+        if key in config["paths"]:
+            name = config["paths"][key]
+        else:
+            name = discover(root, key)
+            if key in FORMS and key in names:
+                require(not (root / name).exists() or name == names[key], f"ambiguous form, specify paths.{key}")
+                name = names[key]
         path = local(root, name)
         if key in FORMS:
+            require(path.stem.casefold() != "config", f"reserved Issue chooser path: {name}")
             require(path.parent == root / ".github/ISSUE_TEMPLATE" and path.suffix in (".yml", ".yaml"), f"invalid form path: {name}")
         else:
             require(path.suffix.lower() == ".md", f"expected Markdown: {name}")
@@ -153,8 +178,8 @@ def run(root, config, initialize):
             require(token in content, f"{name}: missing {token}")
         if key in FORMS:
             form_name = check_form(content)
-            require(form_name not in names, f"duplicate form name: {form_name}")
-            names.add(form_name)
+            require(names.get(form_name, name) == name, f"duplicate form name: {form_name}")
+            names[form_name] = name
     for path, content in pending.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("x", encoding="utf-8") as stream:

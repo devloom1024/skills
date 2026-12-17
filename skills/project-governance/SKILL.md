@@ -20,7 +20,7 @@ python3 scripts/governance.py init /path/to/project
 
 ## 可选配置
 
-把以下 JSON 放在目标项目内，例如 `governance.json`，在两条命令后加 `--config governance.json`。`paths` 可逐项指定 `pr`、`bug`、`feature`、`task`、`contributing`、`collaboration`。已有模板按结构核验，`required` 为项目额外要求出现的文字。`fields` 只为新建的 Issue Form 追加可选输入字段，已存在的表单由维护者按需合并。
+把以下 JSON 放在目标项目内，例如 `governance.json`，在两条命令后加 `--config governance.json`。`paths` 可逐项指定 `pr`、`bug`、`feature`、`task`、`contributing`、`collaboration`。已有表单按文件名和展示名匹配，重名或候选冲突须先消歧。`config.yml` 和 `config.yaml` 保留给 Issue 选择器。校验同一表单内无 ID 字段的标签与各选择字段的选项唯一性。`required` 为项目额外要求出现的文字。`fields` 只为新建的 Issue Form 追加可选输入字段，已存在的表单由维护者按需合并。
 
 ```json
 {
@@ -45,4 +45,4 @@ python3 scripts/changelog.py preview /path/to/project --source VERSION --phase r
 
 按 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 和[模板](assets/templates/CHANGELOG.md)维护单一 `## [Unreleased]`，选用 Added、Changed、Deprecated、Removed、Fixed、Security。条目用单行列表逐项说明用户影响。发布时按 `## [1.2.0-rc.1] - 2026-01-15` 格式归档，日期与 SemVer 优先级降序，构建元数据不参与排序。默认 `development` 的版本源代表下一目标，须高于最近发布。`release` 要求最新条目精确匹配版本源、存在实际条目且待发布区已清空。
 
-PR 核对实际差异和用户影响。公开行为、兼容性、修复与安全变化选 `visible` 并逐项匹配本次新增的正文。内部重构、测试或工具调整经确认无外部影响可选 `internal`，写明豁免依据。脚本核对条目与声明，评审核对变更归属。预览仅输出 Markdown，标签、推送和实际发布分别取得明确授权。
+PR 核对实际差异和用户影响。公开行为、兼容性、修复与安全变化选 `visible` 并重复传入 `--entry` 逐项精确匹配本次新增的正文。内部重构、测试或工具调整经确认无外部影响可选 `internal`，写明豁免依据。脚本核对条目与声明，评审核对变更归属。预览仅输出 Markdown，标签、推送和实际发布分别取得明确授权。
