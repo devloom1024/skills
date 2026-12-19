@@ -803,7 +803,7 @@ def test_check_workflow(errors: list[str]) -> None:
             False,
         ),
         "docs-audit.yml": (
-            ["audit", "fix_and_recheck"],
+            ["fix_and_recheck"],
             ["project-docs", "system-reference", "project-guides", "engineering-standards", "system-design"],
             False,
         ),
@@ -843,6 +843,15 @@ def test_check_workflow(errors: list[str]) -> None:
             True,
         ),
     }
+    # These review-first loops must leave the last reviewed snapshot ready for handoff.
+    review_loops = {
+        "bug-fix-pstack.yml": ("review_and_fix", "review_and_blast"),
+        "code-cleanup.yml": ("review_and_fix", "review"),
+        "docs-audit.yml": ("fix_and_recheck", "audit"),
+        "docs-migrate.yml": ("verify_and_fix", "fidelity_review"),
+        "feature-dev-pstack.yml": ("review_and_fix", "review_and_blast"),
+        "optimize-pstack.yml": ("review_and_fix", "review_and_blast"),
+    }
     workflows_dir = SKILLS_DIR / "project-workflow/assets/workflows"
     actual_workflows = sorted(
         p.name for p in workflows_dir.iterdir()
@@ -875,6 +884,23 @@ def test_check_workflow(errors: list[str]) -> None:
                     errors.append(f"{filename} unexpected steps: {steps}")
                 if skills != exp_skills:
                     errors.append(f"{filename} unexpected skills: {skills}")
+            if filename in review_loops:
+                loop_id, review_id = review_loops[filename]
+                loop_step = next(step for step in parsed_std["steps"] if step["id"] == loop_id)
+                loop = loop_step["loop"]
+                review = loop["steps"][0]
+                if loop["max_iterations"] != 5:
+                    errors.append(f"{filename}: {loop_id} must allow five total review rounds")
+                if (review["id"], review.get("context"), review.get("session")) != (review_id, "isolated", "reuse"):
+                    errors.append(f"{filename}: {loop_id} must start with {review_id} in a reused isolated session")
+                if loop["until"] != {"step": review_id, "field": "has_unresolved", "equals": False}:
+                    errors.append(f"{filename}: {loop_id} must end only when the reviewer clears blockers")
+                if filename == "docs-audit.yml":
+                    repair = next((step for step in loop["steps"][1:] if step["id"] == "remediate_docs"), {})
+                    if repair.get("confirm") != "before":
+                        errors.append(f"{filename}: remediate_docs must keep its pre-write approval gate")
+                    if repair.get("when") != {"step": review_id, "field": "has_unresolved", "equals": True}:
+                        errors.append(f"{filename}: remediate_docs must run only after audit reports blockers")
             allowed = repo_skills | (allowed_external_skills if allow_external else set())
             unknown_skills = [s for s in skills if s not in allowed]
             if unknown_skills:
@@ -1037,6 +1063,18 @@ steps:
             check_workflow.validate(parsed)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"check_workflow rejected valid {label}: {exc}")
+
+    # Keep older v2 review loops with explicit limits and an implicit reuse session valid.
+    legacy_review = valid_cases["confirm_and_loop"].replace("          session: reuse\n", "")
+    for limit in (1, 2, 3):
+        workflow = legacy_review.replace("max_iterations: 3", f"max_iterations: {limit}")
+        try:
+            parsed = check_workflow.load_yaml(workflow, force_stdlib=True)
+            check_workflow.validate(parsed)
+            if parsed["steps"][1]["loop"]["max_iterations"] != limit:
+                errors.append(f"check_workflow did not preserve custom loop limit {limit}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"check_workflow rejected older v2 loop with limit {limit}: {exc}")
 
     # Also verify quoted frontmatter unwrapping in parse_frontmatter.
     fm, _ = parse_frontmatter(

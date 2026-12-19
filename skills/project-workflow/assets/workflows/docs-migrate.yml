@@ -118,7 +118,7 @@ steps:
       field: status
       equals: completed
     loop:
-      max_iterations: 3
+      max_iterations: 5
       until:
         step: fidelity_review
         field: has_unresolved
@@ -132,6 +132,7 @@ steps:
           outputs:
             - 逐项保真度与规范达标复核报告（区分已证实遗漏/缺陷与未验证边界）
           done_criteria:
+            - 首轮完整复核迁移范围，第 2 轮起由同一只读评审员按问题 ID 核销阻断项并核验修复影响范围
             - 对照原文档与盘点保真清单，逐篇核对有效 Mermaid 图表、状态机、边界语义、环境配置默认值与关键示例均未无故丢失，且现状参考图未混画尚未落地的未来组件
             - 核对根/子树 AGENTS.md 与 docs/AGENTS.md 已按模板完整重构、决策记录协议已落地
             - 核对 docs/standards/ 全部存量文件已消除体系冲突、对齐最新源码并统一分级标签与正反例格式
@@ -140,7 +141,7 @@ steps:
           skills:
             - name: project-docs
               instruction: |
-                在独立只读视角下，对照迁移前的原始文档基线（如 git HEAD 中的旧文档）、盘点映射与真实源码，严格核查本步全部 done_criteria。
+                在独立只读视角下，对照迁移前的原始文档基线（如 git HEAD 中的旧文档）、盘点映射与真实源码，首轮严格核查本步全部 done_criteria，后续按关联判据复核清单与修复影响范围。
                 重点抓出典型退化：1）AGENTS.md 或 docs/AGENTS.md 敷衍未重构；2）存量 docs/standards/ 未统一重构或与源码/新体系冲突；3）设计文档同步入参考/指南后丢失关键 Mermaid 图表、状态机、边界语义、配置默认值或示例，或在现状图中混画未落地未来组件；4）误删长期设计或未将未分类/冲突文档保留并标待核实、未按读者拆分 docs/user/。发现任何实质缺口均列明具体文件与修改项，并保留 has_unresolved=true。
 
         - id: remediate_migration
