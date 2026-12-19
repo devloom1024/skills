@@ -30,7 +30,7 @@ steps:
       field: changed
       equals: true
     loop:
-      max_iterations: 2
+      max_iterations: 5
       until:
         step: review
         field: has_unresolved
@@ -45,7 +45,7 @@ steps:
             - 只读快照代码评审报告（已证实缺陷、规范偏差与验证缺口）
           done_criteria:
             - 实读 code-review 及命中的参考规范，严格区分本轮净改动与用户原有未提交改动
-            - 发现任一已证实缺陷或阻断性规范偏差时保留 has_unresolved=true
+            - 首轮完整评审，第 2 轮起由同一只读评审员按问题 ID 核销阻断项并核验修复影响范围
           skills:
             - name: code-review
               instruction: |

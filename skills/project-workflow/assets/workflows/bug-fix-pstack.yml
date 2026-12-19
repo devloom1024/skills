@@ -54,7 +54,7 @@ steps:
       field: changed
       equals: true
     loop:
-      max_iterations: 2
+      max_iterations: 5
       until:
         step: review_and_blast
         field: has_unresolved
@@ -69,11 +69,11 @@ steps:
             - 爆炸半径实跑证据与只读代码评审报告
           done_criteria:
             - 实读 blast-radius 与 code-review，关键安全前提均有实跑命令/脚本证据而非口头断言
-            - 第 2 轮起复用同一评审子会话仅核验增量修复 diff 与待核销问题；发现已证实缺陷、回归风险或验证缺口时保留 has_unresolved=true
+            - 首轮完整评审，第 2 轮起由同一只读评审员按问题 ID 核销阻断项并核验修复影响范围
           skills:
             - name: blast-radius
               instruction: |
-                在独立视角下排查本轮净修复在 diff 之外的隐蔽影响面，针对最关键的安全前提用实跑脚本或命令验证，不接受口头断言（与 code-review 共用同一只读子会话；第 2 轮复用同一子会话仅核验修复增量）。
+                在独立视角下排查本轮净修复在 diff 之外的隐蔽影响面，针对最关键的安全前提用实跑脚本或命令验证，不接受口头断言（与 code-review 共用同一只读子会话；后续轮次复用同一子会话核验问题清单和修复影响范围）。
             - name: code-review
               instruction: |
                 对本轮净修复执行严格只读快照评审，核查是否真正解决根因、是否引入回归或测试假绿，如实报告已证实缺陷与验证缺口。

@@ -1,48 +1,45 @@
 version: 2
 name: docs-audit
-description: 纯本仓文档漂移审计与有界修复剧本：先在独立视角执行只读漂移审计与 check_docs.py 检查，经人工确认修复范围后进入“定向修复 <-> 独立复检”有界循环（零外部依赖）。
+description: 纯本仓文档漂移审计与有界修复剧本：由同一只读评审员执行完整漂移审计与增量复检，阻断项经人工确认修复范围后定向整改（零外部依赖）。
 skill:
   display_name: 文档漂移审计修复工作流
   short_description: 独立视角漂移审计、人工确认范围与有界修复复检的文档治理剧本
   description: Use when running the end-to-end docs-audit workflow to audit documentation drift in an isolated session, confirm remediation scope, and converge fixes through bounded re-checks. Do not use for initial docs bootstrapping or standalone single-doc authoring.
 
 steps:
-  - id: audit
-    name: 独立视角只读漂移审计
-    goal: 在干净独立视角下对照真实源码、契约与静态检查，找出全部已证实的文档漂移、断链、设计状态/保留策略冲突或待核实项、可授权清理的终态临时稿与预算问题。
-    context: isolated
-    confirm: after
-    confirm_prompt: 请审阅本次文档漂移审计报告；若仅需只读审计可在此结束，确认修复范围与写盘授权后将进入定向修复与独立复检闭环。
-    outputs:
-      - 分级文档漂移审计报告（已证实问题、待核实缺口、可选改进，及每项对应的唯一所有者与负责 Skill）
-      - check_docs.py 实跑输出与标题锚点/契约引用核查结论
-    done_criteria:
-      - 实读 project-docs 的 audit.md 场景指南，严格只读未改盘，所有失实结论均附源码或契约证据
-      - 存在待修复实质问题时保留 has_unresolved=true
-    skills:
-      - name: project-docs
-        instruction: |
-          按治理维护与漂移审计场景执行严格只读检查：先尊重项目既有 AGENTS.md、文档维护协议与 doc-rules.json 配置，运行项目内 check_docs.py（或自带脚本），对照当前源码、正式契约、现状参考、长期设计、ADR、追踪与验收记录核对失实、断链、常驻文档预算超限与设计生命周期问题。
-          实现状态与保留策略分开：默认长期设计原位维护，重点核查已实现长期设计是否与源码/契约一致、是否保留原因/备选取舍/约束与演进依据及互链；未分类或存在冲突的文档一律标为待核实并保留原位；仅明确的一次性临时材料在有效信息有承接、引用已修复且获明确授权时列入清理建议。
-          逐项区分已证实问题、待核实缺口与可选改进，写明每项问题应承接修复的唯一所有者与对应 Skill；发现待修复实质问题时保留 has_unresolved=true。
-
   - id: fix_and_recheck
-    name: 定向文档修复与独立复检循环
-    goal: 按唯一所有者定向消除已证实漂移项，并通过独立视角复检确认清零且未引入新问题。
-    when:
-      all:
-        - {step: audit, field: status, equals: completed}
-        - {step: audit, field: has_unresolved, equals: true}
+    name: 独立审计、定向文档修复与增量复检
+    goal: 按唯一所有者定向消除已证实漂移项，由同一只读评审员确认清零。
     loop:
-      max_iterations: 2
-      until:
-        step: recheck
-        field: has_unresolved
-        equals: false
+      max_iterations: 5
+      until: {step: audit, field: has_unresolved, equals: false}
       steps:
+        - id: audit
+          name: 独立只读漂移审计与增量复检
+          goal: 在干净独立视角下对照真实源码、契约与静态检查，找出全部已证实的文档漂移、断链、设计状态/保留策略冲突或待核实项、可授权清理的终态临时稿与预算问题。
+          context: isolated
+          session: reuse
+          outputs:
+            - 分级文档漂移审计报告（已证实问题、待核实缺口、可选改进，及每项对应的唯一所有者与负责 Skill）
+            - check_docs.py 实跑输出与标题锚点/契约引用核查结论
+          done_criteria:
+            - 实读 project-docs 的 audit.md 场景指南，严格只读未改盘，所有失实结论均附源码或契约证据
+            - 首轮完整审计，第 2 轮起由同一只读评审员按问题 ID 核销阻断项并核验修复影响范围
+            - 放行前核对受审候选的 check_docs.py 退出码为 0；存在待修复实质问题时保留 has_unresolved=true
+          skills:
+            - name: project-docs
+              instruction: |
+                首轮按治理维护与漂移审计场景执行严格只读检查：先尊重项目既有 AGENTS.md、文档维护协议与 doc-rules.json 配置，运行项目内 check_docs.py（或自带脚本），对照当前源码、正式契约、现状参考、长期设计、ADR、追踪与验收记录核对失实、断链、常驻文档预算超限与设计生命周期问题。
+                实现状态与保留策略分开：默认长期设计原位维护，重点核查已实现长期设计是否与源码/契约一致、是否保留原因/备选取舍/约束与演进依据及互链；未分类或存在冲突的文档一律标为待核实并保留原位；仅明确的一次性临时材料在有效信息有承接、引用已修复且获明确授权时列入清理建议。
+                逐项区分已证实问题、待核实缺口与可选改进，写明每项问题应承接修复的唯一所有者与对应 Skill；发现待修复实质问题时保留 has_unresolved=true。
+                后续轮次按同一清单的未结项与修复影响范围复检，核对断链、失实、预算及其他受影响判据；对受审候选运行 check_docs.py，证据满足执行契约中的复用条件时可引用原结果。按项目要求执行其他必验检查，并记录新发现的阻断项。
+
         - id: remediate_docs
           name: 按唯一所有者定向修复漂移项
           goal: 仅针对最新审计/复检确认的漂移项做源码核实后的定向修正。
+          when: {step: audit, field: has_unresolved, equals: true}
+          confirm: before
+          confirm_prompt: 请审阅本轮审计结论和问题清单，确认修复范围，并明确是否授权在后续轮次继续修复同一范围内的阻断项。若仅需只读审计，可在此结束。
           done_criteria:
             - 实读本次命中的各专项 Skill，仅修复已证实问题，不扩大改写无关章节，不靠排除正文或虚调预算消警
           skills:
@@ -56,18 +53,3 @@ steps:
               instruction: 仅针对最新审计/复检指出的设计文档实现状态失实、实现核对或互链缺口及生命周期冲突执行原位维护；未分类或冲突文档保留并标待核实；仅对明确的一次性临时材料在确认有效信息有承接、引用已修复且获明确授权时执行清理；无相关问题时跳过。
             - name: project-docs
               instruction: 仅针对最新审计/复检指出的导航断链、孤立页、交叉引用或常驻预算超限做最小修复；无相关问题时跳过。
-
-        - id: recheck
-          name: 独立复检修复结果与体检清零
-          goal: 在独立只读视角下重新核验全部审计项均已消除且未引入新断链或失实。
-          context: isolated
-          session: reuse
-          outputs:
-            - 独立复检结论、check_docs.py 输出与剩余未决清单
-          done_criteria:
-            - 逐项核对原审计报告中的已证实问题均已关闭，运行 check_docs.py 退出码为 0
-            - 若仍有遗留问题则如实保留 has_unresolved=true
-          skills:
-            - name: project-docs
-              instruction: |
-                在独立只读视角下重新运行项目 check_docs.py 并逐项核验原审计报告中的所有已证实问题均已消除且未引入新断链或预算超限，更新剩余未解决事项与采用状态。

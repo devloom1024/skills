@@ -38,11 +38,11 @@ description: >-
 2. **以 `outputs` 与 `done_criteria` 为真验收标准**：每步结束必须逐条核验本步声明的交付产物（`outputs`）与完成判据（`done_criteria`）；**禁止仅凭静态脚本（如 `check_docs.py`）通过或填完布尔字段就宣称完成**。任一关键判据未满足时，如实保留 `has_unresolved: true` 或停止汇报。
 3. **独立复核与 Subagent 控本（循环内默认 `session: reuse`）**：
    - `context: shared`（默认）：在当前主会话中顺次加载并执行该步 Skill，适合定向摸底与小步写盘。
-   - `context: isolated`：在独立只读子会话中执行该步，仅传入最小客观输入包（净改动清单、精确 diff 范围、相关 `SKILL.md` 与规范路径、`done_criteria`），同一步多个评审 Skill 共用同一子会话；在 `loop` 内默认采用 **`session: reuse`**（首轮全审、后续轮次向同一评审子会话发送增量修复 diff 逐条核销，不重复销毁重建，详见 [Subagent 控本规则](references/execution.md#面向-agent-的核心执行原则)）。单模块低风险小改动可按规则降级为 `shared (low-risk)`，不支持子 Agent 时标明 `shared (fallback)`。
+   - `context: isolated`：在独立只读子会话中执行该步，仅传入最小客观输入包（净改动清单、精确 diff 范围、相关 `SKILL.md` 与规范路径、`done_criteria`），同一步多个评审 Skill 共用同一子会话；在 `loop` 内默认采用 **`session: reuse`**（首轮全审、后续轮次由同一只读评审员核销问题清单并复验修复影响范围，详见 [Subagent 控本规则](references/execution.md#面向-agent-的核心执行原则)）。独立审核整改循环外的步骤按执行契约选择 `shared (low-risk)` 或 `shared (fallback)`。
 4. **门禁、条件与有界循环**：
    - **人工确认门禁（`confirm`）**：`confirm: before` 或 `confirm: after` 必须按 [确认门禁与有界循环](references/execution.md#确认门禁与有界循环) 暂停等待用户回复；当用户回复“同意旧项 + 提出新诉求/调整”时**一律按修订重审处理并再次停在门禁**，不误判放行。仅在用户本轮明确授权直通时可跳过 `confirm: after`。
    - **条件路由（`when`）与盘点/评审边界**：仅在确有必要时使用 `when`；**只读盘点/规划步产出的待办映射是下游输入，不是阻断缺陷**（除非存在无法继续的阻塞缺口才标 `has_unresolved: true`），避免锁死下游实施步。
-   - **结构化有界循环（`loop`）**：使用 `{max_iterations, until, steps}` 编排“独立复核 ↔ 定向修复”收敛闭环（上限 `1..5`，默认推荐 `2`，禁止嵌套）；每轮在 `until` 最晚引用子步结束后求值，达上限前不留裸改动，无进展立即熔断。
+   - **结构化有界循环（`loop`）**：使用 `{max_iterations, until, steps}`（总轮数 `1..5`，禁止嵌套）。内置[独立审核整改循环](references/execution.md#3-独立审核整改循环)最多 5 轮（首审加最多 4 次整改复验）。阻断清零立即通过，新增阻断按 ID 纳入同一清单。连续两次复验无实质进展或最后一轮仍有阻断时，保留未结并停止后续整改和交付。自定义上限沿用显式值。
    - **失败即停**：任一 Skill 返回 `failed` 或 `blocked` 时立即停止后续步骤，如实报告已完成改动与阻塞位置，不自动回滚工作区，也不把未到达步骤伪造为 `skipped`。
 
 ## 编写原则与快捷 Skill 生成

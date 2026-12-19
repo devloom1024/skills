@@ -16,6 +16,8 @@
 
 以下 `wf-*` Skill 均由 `project-workflow/scripts/generate_workflow_skills.py` 从 `skills/project-workflow/assets/workflows/*.yml` 自动生成，仅包含极薄的激活委托（零 YAML 副本），方便在各 Agent 中通过 `/wf-<name>` 一键触发；若目标项目在 `.agents/workflows/<name>.yml` 放置了同名定制版，触发时将自动优先加载项目覆写版。目标项目自定义的工作流也可用同一脚本生成本地 `/wf-*` 入口。
 
+六条内置独立审核整改循环最多五轮，包含一次完整审核和最多四次整改复验。由同一只读评审员核对问题清单与修复影响范围，阻断清零即通过。
+
 | Skill | 对应剧本 | 介绍 |
 | --- | --- | --- |
 | [wf-docs-init](skills/wf-docs-init/SKILL.md) | `docs-init` | 零外部依赖：项目文档初始化、初始现状与指南补齐及体检。 |

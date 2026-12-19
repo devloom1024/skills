@@ -25,7 +25,7 @@
 | `step` | `confirm_prompt` | 可选，非空人工确认提示文本（仅当同步声明了 `confirm` 时允许） |
 | `step` | `skills` | 与 `loop` 二选一互斥；普通技能步必需，非空有序 Skill 列表 |
 | `step` | `loop` | 与 `skills` 二选一互斥；仅顶层步骤允许（禁止嵌套循环），结构化有界循环块 |
-| `loop` | `max_iterations` | 必需，整数 `1`～`5`（不接受布尔值或超出上限） |
+| `loop` | `max_iterations` | 必需，整数 `1`～`5`，按包含首轮的总轮数计（不接受布尔值或超出上限） |
 | `loop` | `until` | 必需，条件表达式，仅允许引用本 `loop.steps` 内定义的子步 `id` |
 | `loop` | `steps` | 必需，非空有序普通技能步列表（子步 `when` 仅引用本循环内更早的子步，可声明 `goal`/`outputs`/`done_criteria`/`context`/`session`） |
 | `skills` 项 | `name` | 必需，环境可用 Skill 标识符（小写字母/数字/连字符，允许单层 `plugin:skill` 命名空间，禁止写文件路径） |
@@ -33,7 +33,9 @@
 
 只接受上表列出的字段，未知或拼写错误字段在执行前报错拦截。不在 YAML 中扩展 Shell 命令字段；具体构建、测试或检查命令由对应 Skill 结合目标项目配置在当前授权内决定。
 
-带 `goal`、`outputs`、`done_criteria`、人工确认门禁与独立复核循环的最小 v2 示例：
+独立审核整改循环以首个子步的 `has_unresolved == false` 为检查点，首步为 `context: isolated` 且使用 `session: reuse`。内置此类循环配置 `5`，自定义剧本沿用显式轮数，省略 `session` 仍按 `reuse` 执行。整改在审核之后，最多执行 `max_iterations - 1` 次。校验器核查字段与引用，具体复验、无进展停止及交付放行由 Agent 按[执行契约](execution.md#3-独立审核整改循环)处理。
+
+带人工确认门禁和独立审核整改循环的 v2 示例：
 
 ```yaml
 version: 2
@@ -56,7 +58,7 @@ steps:
     name: 评审与有界修复循环
     goal: 在独立视角下核查改动并收敛已证实缺陷。
     loop:
-      max_iterations: 2
+      max_iterations: 5
       until:
         step: review
         field: has_unresolved
@@ -66,7 +68,8 @@ steps:
           context: isolated
           session: reuse
           done_criteria:
-            - 逐项核查正确性、规范符合性与验证有效性
+            - 首轮完整核查正确性、规范符合性与验证有效性
+            - 后续由同一评审员核销问题清单并复核修复影响范围
           skills:
             - name: code-review
               instruction: 独立只读评审本轮净改动。
@@ -74,7 +77,7 @@ steps:
           when: {step: review, field: has_unresolved, equals: true}
           skills:
             - name: code-simplification
-              instruction: 定向修复评审指出的未决问题。
+              instruction: 按问题 ID 定向修复未结阻断并补齐回归证据。
 ```
 
 ## 条件表达式与门控规则
