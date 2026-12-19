@@ -37,7 +37,7 @@
 | --- | --- |
 | [system-design](skills/system-design/SKILL.md) | 面向跨模块、新系统或重大重构的长期系统设计（`docs/design/`）、备选方案取舍与正式契约草案（含模块化 HTTP OpenAPI）；实现状态与保留策略分开，默认长期设计原位维护并核对实现与互链，未分类或冲突文档保留并标待核实，仅明确的一次性临时材料在承接、引用修复且获授权后可清理（不建 `archive/` 副本库，不把单次任务执行方案塞入 `docs/design/`）。 |
 | [system-reference](skills/system-reference/SKILL.md) | 对照真实源码与契约维护已实现系统现状文档：`docs/architecture.md`、`docs/subsystems/` 与模块旁 `README.md`。 |
-| [engineering-standards](skills/engineering-standards/SKILL.md) | 提炼可检验的工程规范与防错模式（`docs/standards/`、`defensive-patterns/`），采用 RFC 2119 分级力度词并同步核心摘要至 `AGENTS.md`。 |
+| [engineering-standards](skills/engineering-standards/SKILL.md) | 提炼可检验的工程规范与防错模式（`docs/standards/`、`defensive-patterns/`），采用 RFC 2119 分级力度词并同步核心摘要至 `AGENTS.md`。按项目技术栈提炼可验证的语言与测试工程规范。 |
 | [project-guides](skills/project-guides/SKILL.md) | 撰写经核实的步骤导向操作文档：`docs/development.md`、`docs/testing.md`、`docs/cookbook/` 与 `docs/user/`。 |
 | [incident-postmortem](skills/incident-postmortem/SKILL.md) | 以证据驱动方式撰写 `docs/postmortem/` 事故复盘，严格区分已证实事实、推测与未知边界，并产出可验证防复发措施。 |
 
@@ -46,7 +46,7 @@
 | Skill | 介绍 |
 | --- | --- |
 | [code-simplification](skills/code-simplification/SKILL.md) | 依据实际调用与净维护成本识别简化机会，保护公开契约，在授权范围内实施并验证。 |
-| [code-review](skills/code-review/SKILL.md) | 默认严格只读的快照代码评审，报告有确凿证据的缺陷、规范不符合、验证缺口与设计建议。 |
+| [code-review](skills/code-review/SKILL.md) | 默认严格只读的快照代码评审，报告有确凿证据的缺陷、规范不符合、验证缺口与设计建议。复核模块依赖、语言实践、API 生命周期、测试工程、可维护性及正确性。 |
 
 ## 可选外部 Skill 搭配（统一收口于 `project-workflow`，非前置依赖）
 
